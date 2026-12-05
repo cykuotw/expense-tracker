@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type Ref } from "react";
 import { useReturnNavigation } from "../../hooks/navigation";
 import { useNavigate } from "react-router-dom";
 import Icon from "@mdi/react";
@@ -69,9 +69,11 @@ function ReviewField({
 interface ReceiptDraftReviewProps {
     photoURL?: string | null;
     onEditPhoto?: () => void;
+    mainRef?: Ref<HTMLElement>;
 }
 
-export default function ReceiptDraftReview({ photoURL, onEditPhoto }: ReceiptDraftReviewProps) {
+export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: ReceiptDraftReviewProps) {
+    const headingId = useId();
     const {
         selectedGroupId,
         currency,
@@ -167,13 +169,13 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto }: ReceiptDra
 
     if (ocrStatus === "scanning") {
         return (
-            <main className="page-shell receipt-review-page">
+            <main ref={mainRef} tabIndex={mainRef ? -1 : undefined} aria-labelledby={headingId} className="page-shell receipt-review-page">
                 <div className="page-container max-w-3xl">
                     <section className="panel-card grid min-h-72 place-items-center rounded-[2rem] p-8 text-center" role="status" aria-live="polite" aria-busy="true">
                         <div>
                             <Spinner className="mx-auto size-8" aria-hidden="true" />
                             {photoURL ? <img className="mx-auto mb-4 h-28 max-w-32 rounded-lg border border-border object-contain" src={photoURL} alt="Prepared receipt being scanned" /> : null}
-                            <h1 className="mt-5 text-xl font-semibold">Reading your receipt</h1>
+                            <h1 id={headingId} className="mt-5 text-xl font-semibold">Reading your receipt</h1>
                             <p className="mt-2 text-sm text-muted-foreground">This usually takes a few seconds. No expense will be saved yet.</p>
                             <Button type="button" variant="ghost" className="mt-5 min-h-11" onClick={onEditPhoto ?? goManual}>{onEditPhoto ? "Edit photo" : "Cancel and enter manually"}</Button>
                         </div>
@@ -185,10 +187,10 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto }: ReceiptDra
 
     if (ocrStatus === "error" || !draft) {
         return (
-            <main className="page-shell receipt-review-page">
+            <main ref={mainRef} tabIndex={mainRef ? -1 : undefined} aria-labelledby={headingId} className="page-shell receipt-review-page">
                 <div className="page-container max-w-3xl">
                     <section className="panel-card rounded-[2rem] p-6 md:p-8" role="alert">
-                        <h1 className="text-xl font-semibold">We couldn’t create a receipt draft</h1>
+                        <h1 id={headingId} className="text-xl font-semibold">We couldn’t create a receipt draft</h1>
                         <p className="mt-2 text-sm text-muted-foreground">{ocrError ?? "The draft is no longer available."}</p>
                         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
                             <Button type="button" className="min-h-11" onClick={onEditPhoto ?? (() => navigate(`../receipt${selectedGroupId ? `?g=${encodeURIComponent(selectedGroupId)}` : ""}`, { replace: true }))}><Icon path={mdiCameraRetakeOutline} size={0.85} data-icon="inline-start" aria-hidden="true" />{onEditPhoto ? "Edit and scan again" : "Try another photo"}</Button>
@@ -225,13 +227,13 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto }: ReceiptDra
         .some((field) => field.requiresReview && !field.edited);
 
     return (
-        <main className="page-shell receipt-review-page">
+        <main ref={mainRef} tabIndex={mainRef ? -1 : undefined} aria-labelledby={headingId} className="page-shell receipt-review-page">
             <div className="page-container max-w-3xl">
                 {!onEditPhoto ? <Button type="button" variant="ghost" className="mb-4 min-h-11" onClick={goManual}><Icon path={mdiArrowLeft} size={0.85} data-icon="inline-start" aria-hidden="true" />Back to manual entry</Button> : null}
                 <header className="page-header">
                     <div className="page-header__copy">
                         <div className="page-eyebrow">Receipt draft</div>
-                        <h1 className="page-title">Check your receipt</h1>
+                        <h1 id={headingId} className="page-title">Check your receipt</h1>
                         <p className="page-copy">Confirm the key details. Nothing is saved yet.</p>
                     </div>
                 </header>

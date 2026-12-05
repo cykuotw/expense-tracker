@@ -7,6 +7,8 @@ import {
     useState,
     type ChangeEvent,
     type PointerEvent as ReactPointerEvent,
+    type ReactNode,
+    type Ref,
 } from "react";
 import Icon from "@mdi/react";
 import {
@@ -58,6 +60,8 @@ interface ReceiptEditorProps {
     onPhotoLoaded?: () => void;
     onPhotoCleared?: () => void;
     hideLibraryChoice?: boolean;
+    beforeScan?: ReactNode;
+    headingRef?: Ref<HTMLHeadingElement>;
 }
 
 interface Point {
@@ -134,7 +138,7 @@ function RectFields({
     );
 }
 
-export default function ReceiptEditor({ onPrepared, onCancel, onManualEntry, initialFile, onPhotoLoaded, onPhotoCleared, hideLibraryChoice = false, scanDisabled = false }: ReceiptEditorProps) {
+export default function ReceiptEditor({ onPrepared, onCancel, onManualEntry, initialFile, onPhotoLoaded, onPhotoCleared, hideLibraryChoice = false, scanDisabled = false, beforeScan, headingRef }: ReceiptEditorProps) {
     const [phase, setPhase] = useState<EditorPhase>("empty");
     const [decoded, setDecoded] = useState<DecodedReceipt | null>(null);
     const [history, setHistory] = useState(createReceiptHistory);
@@ -508,7 +512,7 @@ export default function ReceiptEditor({ onPrepared, onCancel, onManualEntry, ini
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div>
                     <div className="section-label">Receipt preparation</div>
-                    <h2 id="receipt-edit-title" className="mt-1 text-2xl font-bold">Prepare your receipt</h2>
+                    <h2 id="receipt-edit-title" ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="mt-1 text-2xl font-bold">Prepare your receipt</h2>
                     <p className="mt-1 text-sm text-muted-foreground">Crop the edges, rotate if needed, and mask anything private.</p>
                 </div>
                 <div className="hidden flex-wrap gap-2 md:flex" role="toolbar" aria-label="Receipt editing history">
@@ -676,7 +680,8 @@ export default function ReceiptEditor({ onPrepared, onCancel, onManualEntry, ini
                 <Button type="button" variant="ghost" className="min-h-11" disabled={phase === "exporting"} onClick={cancel}>Cancel</Button>
                 <Button type="button" variant="link" className="min-h-11" disabled={phase === "exporting"} onClick={manualEntry}>Manual entry</Button>
             </div>
-            <div className="receipt-workspace-actions mt-4 flex gap-2 sm:justify-end">
+            {beforeScan}
+            <div className={cn("mt-4 flex gap-2 sm:justify-end", !beforeScan && "receipt-workspace-actions")}>
                 {phase === "exporting" ? <Button type="button" variant="outline" className="min-h-12" onClick={cancelExport}>Cancel preparation</Button> : null}
                 <Button type="button" className="min-h-12 w-full text-base sm:w-auto" disabled={scanDisabled || phase === "exporting"} onClick={() => void exportReceipt()}>
                     {phase === "exporting" ? <><Spinner aria-hidden="true" /> Preparing…</> : "Scan receipt"}

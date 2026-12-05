@@ -18,7 +18,7 @@ export default function ReceiptRedemptionReview({
     const hintId = useId();
     return (
         <div className="mt-4 grid gap-2">
-            {note && <p>Scan note: {note}</p>}
+            {note && <p className="whitespace-pre-wrap wrap-anywhere">Scan note: {note}</p>}
             {printedRedemption !== undefined && <p>Printed loyalty redemption: {printedRedemption || "Unreadable"}</p>}
             {note && conflict && <p role="alert">The scan note conflicts with the printed redemption. Confirm the amount to use.</p>}
             {redemption === undefined ? (

@@ -220,26 +220,13 @@ const ExpenseDetailContent = () => {
                             expenseDetail={expenseDetail}
                             amountDigits={amountDigits}
                         /> : null}
-                        {expenseDetail.receiptScan && (
-                            <ExpenseDetailSection title="Receipt scan" summary={expenseDetail.receiptScan.note ? "Scan note and estimated cost" : "Estimated cost"}>
-                                <dl className="grid gap-3">
-                                    {expenseDetail.receiptScan.note && <div>
-                                        <dt>Scan note</dt>
-                                        <dd className="whitespace-pre-wrap break-words">{expenseDetail.receiptScan.note}</dd>
-                                    </div>}
-                                    <div>
-                                        <dt>Estimated scan cost (USD)</dt>
-                                        <dd>{expenseDetail.receiptScan.estimatedCostUsd ?? "Estimate unavailable"}</dd>
-                                    </div>
-                                </dl>
-                            </ExpenseDetailSection>
-                        )}
                         {expenseDetail.invoiceUrl ? (
                             <ReceiptImage key={expenseId}
                                 invoiceUrl={expenseDetail.invoiceUrl}
                             />
                         ) : null}
                         {expenseDetail.receipt?.status === "finalized" ? <ReceiptPhotoSection key={expenseId} expenseId={expenseId} /> : null}
+                        {expenseDetail.receiptScan ? <SavedReceiptScan scan={expenseDetail.receiptScan} /> : null}
                     </div>
 
                     {expenseDetail.groupIsActive === false ? null : <DangerZone />}
@@ -486,9 +473,10 @@ function PaymentDetails({
     );
 }
 
-function ExpenseDetailSection({ title, summary, children }: {
+function ExpenseDetailSection({ title, summary, summaryOnlyWhenCollapsed = false, children }: {
     title: string;
     summary: ReactNode;
+    summaryOnlyWhenCollapsed?: boolean;
     children: ReactNode;
 }) {
     const [expanded, setExpanded] = useState(false);
@@ -505,7 +493,7 @@ function ExpenseDetailSection({ title, summary, children }: {
                                 expanded={expanded}
                                 controls={panelId}
                                 onToggle={() => setExpanded(open => !open)}
-                                summary={summary}
+                                summary={expanded && summaryOnlyWhenCollapsed ? undefined : summary}
                             >
                                 {title}
                             </ExpenseSectionToggle>
@@ -522,6 +510,32 @@ function ExpenseDetailSection({ title, summary, children }: {
                 </div>
             </Card>
         </section>
+    );
+}
+
+function SavedReceiptScan({ scan }: { scan: NonNullable<ExpenseDetailData["receiptScan"]> }) {
+    const { note, estimatedCostUsd } = scan;
+    const estimate = estimatedCostUsd == null ? "Estimate unavailable" : `US$${estimatedCostUsd}`;
+
+    return (
+        <ExpenseDetailSection
+            title="Receipt scan"
+            summary={note ? "Scan note and estimated cost" : "Estimated scan cost"}
+            summaryOnlyWhenCollapsed
+        >
+            <dl className="flex min-w-0 flex-col gap-4 text-sm">
+                {note ? (
+                    <div className="grid gap-1.5">
+                        <dt className="font-medium text-muted-foreground">Scan note</dt>
+                        <dd className="whitespace-pre-wrap wrap-anywhere leading-relaxed">{note}</dd>
+                    </div>
+                ) : null}
+                <div className="grid gap-1.5">
+                    <dt className="font-medium text-muted-foreground">Estimated scan cost (USD)</dt>
+                    <dd className="font-semibold tabular-nums">{estimate}</dd>
+                </div>
+            </dl>
+        </ExpenseDetailSection>
     );
 }
 

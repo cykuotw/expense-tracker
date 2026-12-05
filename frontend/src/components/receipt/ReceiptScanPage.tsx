@@ -5,8 +5,10 @@ import Icon from "@mdi/react";
 import { mdiArrowLeft, mdiImagePlusOutline } from "@mdi/js";
 
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { useCreateExpense } from "@/hooks/CreateExpenseContextHooks";
+import { useFormFocusVisibility } from "@/hooks/useFormFocusVisibility";
 import { normalizeScanNote } from "@/lib/receiptOcr";
 import type { PreparedReceipt } from "@/lib/receiptEditor";
 import ReceiptDraftReview from "./ReceiptDraftReview";
@@ -31,6 +33,10 @@ export default function ReceiptScanPage() {
     const [replacement, setReplacement] = useState<{ id: string; file: File } | null>(null);
     const [photoURL, setPhotoURL] = useState<string | null>(null);
     const replacePhotoInputRef = useRef<HTMLInputElement>(null);
+    const editorHeadingRef = useRef<HTMLHeadingElement>(null);
+    const reviewRef = useRef<HTMLElement>(null);
+    const returningToEditor = useRef(false);
+    const captureRef = useFormFocusVisibility();
     const query = selectedGroupId ? `?g=${encodeURIComponent(selectedGroupId)}` : "";
     const returnTo = `/create_expense${query}`;
     const { finish } = useReturnNavigation(returnTo);
@@ -41,7 +47,13 @@ export default function ReceiptScanPage() {
     }, [photoURL]);
 
     useLayoutEffect(() => {
-        if (reviewOpen) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        if (reviewOpen) {
+            window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+            reviewRef.current?.focus({ preventScroll: true });
+        } else if (returningToEditor.current) {
+            returningToEditor.current = false;
+            editorHeadingRef.current?.focus();
+        }
     }, [reviewOpen]);
 
     if (receiptOCREnabled === false && !reviewOpen) return <Navigate to={returnTo} replace />;
@@ -51,6 +63,7 @@ export default function ReceiptScanPage() {
         finish();
     };
     const editPhoto = () => {
+        returningToEditor.current = true;
         clearReceiptWorkflow();
         setPhotoURL(null);
         setReviewOpen(false);
@@ -101,7 +114,7 @@ export default function ReceiptScanPage() {
                     </div>
                 </div>
             </div>
-            <div hidden={reviewOpen}>
+            <div ref={captureRef} className="pb-[var(--form-keyboard-space,0px)]" hidden={reviewOpen}>
                 <main className="page-shell md:pt-0">
                     <div className="page-container max-w-3xl lg:max-w-6xl">
                         <header className="page-header desktop-page-header">
@@ -131,17 +144,6 @@ export default function ReceiptScanPage() {
                         ) : (
                             <p className="mb-4 text-sm text-muted-foreground">The photo is used to read values and is not kept with the expense.</p>
                         )}
-                        {photoLoaded ? (
-                            <div className="mb-4 grid gap-2">
-                                <label htmlFor="receipt-scan-note" className="text-sm font-semibold">Scan note (optional)</label>
-                                <textarea id="receipt-scan-note" rows={2} value={scanNote} onChange={(event) => setScanNote(event.target.value)}
-                                    aria-describedby="receipt-scan-note-hint" aria-invalid={noteTooLong}
-                                    className="w-full rounded-md border bg-background p-3 text-base" />
-                                <p id="receipt-scan-note-hint" className="text-sm text-muted-foreground">
-                                    {noteTooLong ? "Shorten the note before scanning." : "When you save the expense, group members who can view it can also read this note."}
-                                </p>
-                            </div>
-                        ) : null}
                         <Suspense fallback={<div className="panel-card grid min-h-72 place-items-center rounded-[2rem]" role="status"><Spinner className="size-8" aria-hidden="true" /><span className="sr-only">Loading receipt editor</span></div>}>
                             <ReceiptEditor
                                 key={replacement?.id ?? "initial"}
@@ -153,12 +155,27 @@ export default function ReceiptScanPage() {
                                 scanDisabled={noteTooLong}
                                 onCancel={leave}
                                 onManualEntry={leave}
+                                headingRef={editorHeadingRef}
+                                beforeScan={photoLoaded ? (
+                                    <FieldGroup className="mt-4">
+                                        <Field className="gap-2" data-invalid={noteTooLong}>
+                                            <FieldLabel htmlFor="receipt-scan-note">Scan note (optional)</FieldLabel>
+                                            <textarea id="receipt-scan-note" rows={2} value={scanNote}
+                                                onChange={(event) => setScanNote(event.target.value)}
+                                                aria-describedby={noteTooLong ? "receipt-scan-note-hint receipt-scan-note-error" : "receipt-scan-note-hint"}
+                                                aria-invalid={noteTooLong}
+                                                className="expense-form-input-shell min-h-20 w-full rounded-2xl border border-border bg-background px-4 py-3 text-base focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-invalid:border-destructive md:text-sm" />
+                                            <FieldDescription id="receipt-scan-note-hint">Add context for the scan, such as rewards used to pay. Group members who can view the saved expense can read this note.</FieldDescription>
+                                            {noteTooLong ? <FieldError id="receipt-scan-note-error">Shorten the note before scanning.</FieldError> : null}
+                                        </Field>
+                                    </FieldGroup>
+                                ) : null}
                             />
                         </Suspense>
                     </div>
                 </main>
             </div>
-            {reviewOpen ? <ReceiptDraftReview photoURL={photoURL} onEditPhoto={editPhoto} /> : null}
+            {reviewOpen ? <ReceiptDraftReview photoURL={photoURL} onEditPhoto={editPhoto} mainRef={reviewRef} /> : null}
         </div>
     );
 }

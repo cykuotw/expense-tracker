@@ -100,13 +100,52 @@ describe("ExpenseDetail", () => {
         );
     });
 
-    it.each(["0.000001234", undefined])("shows the confirmed scan without a photo, cost %s", async estimatedCostUsd => {
-        const expense = { ...baseExpense, receiptScan: { note: "Paid with CT Money", estimatedCostUsd } };
+    it.each([
+        ["0.000000001", "US$0.000000001"],
+        ["0", "US$0"],
+        [undefined, "Estimate unavailable"],
+    ])("shows the confirmed scan without a photo, cost %s", async (estimatedCostUsd, estimate) => {
+        const note = `Paid with CT Money\n${"a".repeat(100)}`;
+        const expense = { ...baseExpense, receiptScan: { note, estimatedCostUsd } };
         apiFetchMock.mockImplementation((path: string) => Promise.resolve(jsonResponse(path === "/currencies" ? currencyMetadata : expense)));
         renderExpenseDetail();
-        fireEvent.click(await screen.findByRole("button", { name: /Receipt scan/i }));
-        expect(screen.getByText("Paid with CT Money")).toBeVisible();
-        expect(screen.getByText(estimatedCostUsd ?? "Estimate unavailable")).toBeVisible();
+        const toggle = await screen.findByRole("button", { name: "Receipt scan" });
+        expect(toggle).toHaveAttribute("aria-expanded", "false");
+        expect(toggle).toHaveAccessibleDescription("Scan note and estimated cost");
+        expect(screen.queryByText(estimate, { exact: true })).not.toBeInTheDocument();
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute("aria-expanded", "true");
+        expect(toggle).not.toHaveAccessibleDescription();
+        expect(screen.getByText(/Paid with CT Money/).textContent).toBe(note);
+        expect(screen.getByText(estimate, { exact: true })).toBeVisible();
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAccessibleDescription("Scan note and estimated cost");
+    });
+
+    it.each([true, false])("puts scan details below receipts with group active = %s", async groupIsActive => {
+        const expense = {
+            ...baseExpense,
+            groupIsActive,
+            invoiceUrl: "https://example.test/receipt.jpg",
+            receipt: { status: "finalized", contentType: "image/jpeg", byteSize: 1, width: 1, height: 1 },
+            receiptScan: { estimatedCostUsd: "0.001" },
+        };
+        apiFetchMock.mockImplementation((path: string) => Promise.resolve(jsonResponse(path === "/currencies" ? currencyMetadata : expense)));
+        renderExpenseDetail();
+        const scan = await screen.findByRole("button", { name: "Receipt scan" });
+        expect(scan).toHaveAccessibleDescription("Estimated scan cost");
+        for (const name of ["Receipt image", "Receipt photo"]) {
+            const receipt = screen.getByRole("button", { name });
+            expect(receipt.compareDocumentPosition(scan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+        const remove = screen.queryByRole("heading", { name: "Remove expense" });
+        if (groupIsActive) {
+            expect(remove && scan.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        } else {
+            expect(remove).not.toBeInTheDocument();
+        }
+        fireEvent.click(scan);
+        expect(screen.queryByText("Scan note")).not.toBeInTheDocument();
     });
 
     it("retains archived expense history without edit or delete controls", async () => {
@@ -115,6 +154,7 @@ describe("ExpenseDetail", () => {
         expect(await screen.findByText("Archived group · Read-only")).toBeVisible();
         expect(screen.queryByRole("link", { name: /Edit expense/i })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /Delete expense/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Receipt scan" })).not.toBeInTheDocument();
         expect(screen.getAllByText("10.00 CAD")).toHaveLength(1);
         expect(screen.getAllByRole("link", { name: /Back to group/i })).toHaveLength(2);
     });

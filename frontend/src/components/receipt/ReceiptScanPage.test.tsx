@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, type ReactNode, type Ref } from "react";
 
 let finishPreparation: (() => void) | undefined;
 const { useCreateExpenseMock } = vi.hoisted(() => ({ useCreateExpenseMock: vi.fn() }));
@@ -9,27 +9,32 @@ vi.mock("@/hooks/CreateExpenseContextHooks", () => ({
     useCreateExpense: () => useCreateExpenseMock(),
 }));
 vi.mock("./ReceiptEditor", () => ({
-    default: function MockEditor({ initialFile, onPhotoLoaded, onPhotoCleared, onPrepared }: {
+    default: function MockEditor({ initialFile, onPhotoLoaded, onPhotoCleared, onPrepared, beforeScan, scanDisabled, headingRef }: {
         initialFile?: File | null;
         onPhotoCleared?: () => void;
         onPhotoLoaded?: () => void;
         onPrepared?: (receipt: { blob: Blob; width: number; height: number; quality: number }) => void;
+        beforeScan?: ReactNode;
+        scanDisabled?: boolean;
+        headingRef?: Ref<HTMLHeadingElement>;
     }) {
         useEffect(() => {
             if (initialFile) onPhotoLoaded?.();
         }, [initialFile, onPhotoLoaded]);
         return <div>
+            <h2 ref={headingRef} tabIndex={-1}>Prepare your receipt</h2>
             <button onClick={onPhotoCleared}>Choose another photo</button>
             <button onClick={onPhotoLoaded}>Take photo</button>
             <p>Editor: {initialFile?.name ?? "no photo"}</p>
             <button onClick={() => { finishPreparation = () => onPrepared?.({ blob: new Blob(["test"]), width: 10, height: 10, quality: 1 }); }}>Start delayed scan</button>
-            <button onClick={() => onPrepared?.({ blob: new Blob(["prepared"], { type: "image/jpeg" }), width: 800, height: 1200, quality: 0.8 })}>Scan receipt</button>
+            {beforeScan}
+            <button disabled={scanDisabled} onClick={() => onPrepared?.({ blob: new Blob(["prepared"], { type: "image/jpeg" }), width: 800, height: 1200, quality: 0.8 })}>Scan receipt</button>
         </div>;
     },
 }));
 vi.mock("./ReceiptDraftReview", () => ({
-    default: ({ photoURL, onEditPhoto }: { photoURL?: string | null; onEditPhoto?: () => void }) =>
-        <div><p>Inline review: {photoURL}</p><button onClick={onEditPhoto}>Edit photo</button></div>,
+    default: ({ photoURL, onEditPhoto, mainRef }: { photoURL?: string | null; onEditPhoto?: () => void; mainRef?: Ref<HTMLElement> }) =>
+        <main ref={mainRef} tabIndex={-1}><p>Inline review: {photoURL}</p><button onClick={onEditPhoto}>Edit photo</button></main>,
 }));
 
 import ReceiptScanPage from "./ReceiptScanPage";
@@ -95,6 +100,27 @@ describe("ReceiptScanPage", () => {
         expect(screen.getByText("Manual form")).toBeInTheDocument();
     });
 
+    it("validates the normalized scan note in UTF-8 bytes before scanning", async () => {
+        render(<MemoryRouter><ReceiptScanPage /></MemoryRouter>);
+        fireEvent.click(await screen.findByRole("button", { name: "Take photo" }));
+        const note = screen.getByLabelText("Scan note (optional)");
+        const scan = screen.getByRole("button", { name: "Scan receipt" });
+        expect(note.compareDocumentPosition(scan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+        const atLimit = "🙂".repeat(256);
+        fireEvent.change(note, { target: { value: `${atLimit}a` } });
+        expect(scan).toBeDisabled();
+        expect(note).toHaveAttribute("aria-invalid", "true");
+        expect(note).toHaveAccessibleDescription(/Shorten the note before scanning/);
+        fireEvent.click(scan);
+        expect(startReceiptOCR).not.toHaveBeenCalled();
+
+        fireEvent.change(note, { target: { value: ` ${atLimit} ` } });
+        expect(scan).toBeEnabled();
+        fireEvent.click(scan);
+        expect(startReceiptOCR).toHaveBeenCalledWith(expect.any(Object), atLimit);
+    });
+
     it("scans and reviews on one route, then replaces the photo without scrolling back", async () => {
         render(<MemoryRouter initialEntries={["/create_expense/receipt?g=group-1"]}>
             <Location />
@@ -152,6 +178,7 @@ describe("ReceiptScanPage", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Scan receipt" }));
         expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 0, left: 0, behavior: "instant" });
+        expect(screen.getByRole("main")).toHaveFocus();
 
         rerender(<MemoryRouter initialEntries={["/create_expense/receipt?g=group-1"]}>
             <ReceiptScanPage />
@@ -160,6 +187,7 @@ describe("ReceiptScanPage", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Edit photo" }));
         expect(scrollTo).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole("heading", { name: "Prepare your receipt" })).toHaveFocus();
         fireEvent.click(screen.getByRole("button", { name: "Scan receipt" }));
         expect(scrollTo).toHaveBeenCalledTimes(2);
     });

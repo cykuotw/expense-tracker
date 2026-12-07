@@ -12,26 +12,28 @@ import (
 )
 
 type canonicalExpenseCreate struct {
-	OCRRequestID      *string                       `json:"ocrRequestId,omitempty"`
-	ReceiptScanNote   string                        `json:"receiptScanNote,omitempty"`
-	LoyaltyRedemption *string                       `json:"loyaltyRedemption,omitempty"`
-	CategoryBreakdown []types.ExpenseCategoryAmount `json:"categoryBreakdown,omitempty"`
-	Description       string                        `json:"description"`
-	GroupID           string                        `json:"groupId"`
-	PayerID           string                        `json:"payByUserId"`
-	ExpenseTypeID     string                        `json:"expenseTypeId"`
-	ProviderName      string                        `json:"providerName"`
-	SubTotal          string                        `json:"subTotal"`
-	TaxFeeTip         string                        `json:"taxFeeTip"`
-	Total             string                        `json:"total"`
-	Currency          string                        `json:"currency"`
-	InvoiceURL        string                        `json:"invoiceUrl"`
-	AllocationMode    types.ExpenseAllocationMode   `json:"allocationMode"`
-	OccurredOn        string                        `json:"occurredOn,omitempty"`
-	Items             []canonicalExpenseItem        `json:"items"`
-	Allocations       []canonicalExpenseAllocation  `json:"allocations"`
-	ReceiptKeep       bool                          `json:"receiptKeep,omitempty"`
-	ReceiptToken      string                        `json:"receiptToken,omitempty"`
+	OCRRequestID         *string                       `json:"ocrRequestId,omitempty"`
+	ReceiptScanNote      string                        `json:"receiptScanNote,omitempty"`
+	ReceiptDiscount      *string                       `json:"receiptDiscount,omitempty"`
+	ReceiptDiscountStage types.ReceiptDiscountStage    `json:"receiptDiscountStage,omitempty"`
+	LoyaltyRedemption    *string                       `json:"loyaltyRedemption,omitempty"`
+	CategoryBreakdown    []types.ExpenseCategoryAmount `json:"categoryBreakdown,omitempty"`
+	Description          string                        `json:"description"`
+	GroupID              string                        `json:"groupId"`
+	PayerID              string                        `json:"payByUserId"`
+	ExpenseTypeID        string                        `json:"expenseTypeId"`
+	ProviderName         string                        `json:"providerName"`
+	SubTotal             string                        `json:"subTotal"`
+	TaxFeeTip            string                        `json:"taxFeeTip"`
+	Total                string                        `json:"total"`
+	Currency             string                        `json:"currency"`
+	InvoiceURL           string                        `json:"invoiceUrl"`
+	AllocationMode       types.ExpenseAllocationMode   `json:"allocationMode"`
+	OccurredOn           string                        `json:"occurredOn,omitempty"`
+	Items                []canonicalExpenseItem        `json:"items"`
+	Allocations          []canonicalExpenseAllocation  `json:"allocations"`
+	ReceiptKeep          bool                          `json:"receiptKeep,omitempty"`
+	ReceiptToken         string                        `json:"receiptToken,omitempty"`
 }
 
 type canonicalExpenseItem struct {
@@ -62,9 +64,11 @@ func expenseCreateFingerprint(
 	}
 	canonical := canonicalExpenseCreate{
 		OCRRequestID: expense.OCRRequestID, ReceiptScanNote: expense.ReceiptScanNote,
-		LoyaltyRedemption: decimalString(expense.LoyaltyRedemption),
-		CategoryBreakdown: expense.CategoryBreakdown,
-		Description:       expense.Description, GroupID: expense.GroupID.String(), PayerID: expense.PayByUserId.String(),
+		LoyaltyRedemption:    decimalString(expense.LoyaltyRedemption),
+		ReceiptDiscount:      decimalString(expense.ReceiptDiscount),
+		ReceiptDiscountStage: expense.ReceiptDiscountStage,
+		CategoryBreakdown:    expense.CategoryBreakdown,
+		Description:          expense.Description, GroupID: expense.GroupID.String(), PayerID: expense.PayByUserId.String(),
 		ExpenseTypeID: expense.ExpenseTypeID.String(), ProviderName: expense.ProviderName,
 		SubTotal: expense.SubTotal.String(), TaxFeeTip: expense.TaxFeeTip.String(), Total: expense.Total.String(),
 		Currency: expense.Currency, InvoiceURL: expense.InvoicePicUrl, AllocationMode: expense.AllocationMode, OccurredOn: occurredOn,

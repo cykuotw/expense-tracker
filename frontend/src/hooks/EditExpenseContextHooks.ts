@@ -1,3 +1,4 @@
+import type { ReceiptAdjustments } from "../types/ocr";
 import {
     createContext,
     useContext,
@@ -14,11 +15,10 @@ import {
     GroupMembersLoadStatus,
 } from "../types/group";
 import { ExpenseCategoryAmount, ExpenseDetailData, ExpenseTypeItem } from "../types/expense";
-import type { ReceiptExpenseValues } from "../lib/receiptDraft";
+import type { ReceiptExpenseValues, reviseReceiptAdjustments } from "../lib/receiptDraft";
 import { CurrencyMetadata } from "../lib/money";
 
-export interface expenseFormData {
-    loyaltyRedemption?: string;
+export interface expenseFormData extends ReceiptAdjustments {
     receiptDetails?: Omit<ReceiptExpenseValues, "total">;
     providerName?: string;
     invoiceUrl?: string;
@@ -40,6 +40,10 @@ export interface EditExpenseContextType {
     amountDigits: number | null;
     currencies: CurrencyMetadata[];
     setFormData: Dispatch<SetStateAction<expenseFormData>>;
+    pendingReceiptAdjustments: ReceiptAdjustments | null;
+    setPendingReceiptAdjustments: (values: ReceiptAdjustments | null) => void;
+    receiptAdjustmentPreview: ReturnType<typeof reviseReceiptAdjustments>;
+    applyReceiptAdjustments: () => void;
     groupList: GroupListItem[];
     expenseTypes: ExpenseTypeItem[];
     groupMembers: GroupMember[];

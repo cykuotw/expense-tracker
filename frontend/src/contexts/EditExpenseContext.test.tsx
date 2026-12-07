@@ -135,6 +135,16 @@ function EditExpenseHarness() {
             <output data-testid="submission-error">
                 {context.submissionError}
             </output>
+            <output data-testid="paid">{context.formData.total}</output>
+            <output data-testid="pending-redemption">{context.pendingReceiptAdjustments?.loyaltyRedemption}</output>
+            <output data-testid="preview-paid">{context.receiptAdjustmentPreview?.total}</output>
+            <button type="button" onClick={() => context.setPendingReceiptAdjustments({
+                receiptDiscount: context.formData.receiptDiscount,
+                receiptDiscountStage: "included",
+                loyaltyRedemption: context.formData.loyaltyRedemption,
+            })}>Reclassify discount</button>
+            <button type="button" onClick={() => context.setPendingReceiptAdjustments({ loyaltyRedemption: "5.00" })}>Change redemption</button>
+            <button type="button" onClick={context.applyReceiptAdjustments}>Apply adjustments</button>
             <button
                 type="button"
                 onClick={() =>
@@ -202,6 +212,47 @@ describe("EditExpenseProvider error handling", () => {
         );
     });
 
+    it("preserves paid on reclassification in the update payload", async () => {
+        const existing = {
+            ...expenseDetail, subTotal: "30.00", total: "18.00", loyaltyRedemption: "10.00",
+            receiptDiscount: "2.00", receiptDiscountStage: "total",
+        };
+        const original = apiFetchMock.getMockImplementation()!;
+        apiFetchMock.mockImplementation((path: string, init: RequestInit) => path.endsWith("/edit-options")
+            ? Promise.resolve(jsonResponse(editOptions(existing))) : original(path, init));
+        render(<EditExpenseProvider><EditExpenseHarness /></EditExpenseProvider>);
+        await waitFor(() => expect(screen.getByTestId("member-load-status")).toHaveTextContent("ready"));
+        fireEvent.click(screen.getByRole("button", { name: "Reclassify discount" }));
+        expect(screen.getByTestId("preview-paid")).toHaveTextContent("18.00");
+        fireEvent.click(screen.getByRole("button", { name: "Apply adjustments" }));
+        fireEvent.submit(screen.getByRole("form", { name: "edit form" }));
+        await waitFor(() => expect(apiFetchMock).toHaveBeenCalledWith("/expense/expense-1", expect.objectContaining({ method: "PUT" })));
+        const request = apiFetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1] as RequestInit;
+        expect(JSON.parse(request.body as string)).toMatchObject({ receiptDiscountStage: "included", total: "18.00", subTotal: "28.00" });
+    });
+
+    it("retains pending adjustments across an editor remount and blocks saving until applied", async () => {
+        const existing = { ...expenseDetail, subTotal: "30.00", total: "20.00", loyaltyRedemption: "10.00" };
+        const original = apiFetchMock.getMockImplementation()!;
+        apiFetchMock.mockImplementation((path: string, init: RequestInit) => path.endsWith("/edit-options")
+            ? Promise.resolve(jsonResponse(editOptions(existing))) : original(path, init));
+        const view = render(<EditExpenseProvider><EditExpenseHarness key="before" /></EditExpenseProvider>);
+        await waitFor(() => expect(screen.getByTestId("member-load-status")).toHaveTextContent("ready"));
+        fireEvent.click(screen.getByRole("button", { name: "Change redemption" }));
+        fireEvent.click(screen.getByRole("button", { name: "Change description" }));
+        view.rerender(<EditExpenseProvider><EditExpenseHarness key="after" /></EditExpenseProvider>);
+        expect(screen.getByTestId("pending-redemption")).toHaveTextContent("5.00");
+        expect(screen.getByTestId("paid")).toHaveTextContent("20.00");
+        expect(screen.getByTestId("preview-paid")).toHaveTextContent("25.00");
+        fireEvent.submit(screen.getByRole("form", { name: "edit form" }));
+        expect(apiFetchMock).not.toHaveBeenCalledWith("/expense/expense-1", expect.objectContaining({ method: "PUT" }));
+        fireEvent.click(screen.getByRole("button", { name: "Apply adjustments" }));
+        fireEvent.submit(screen.getByRole("form", { name: "edit form" }));
+        await waitFor(() => expect(apiFetchMock).toHaveBeenCalledWith("/expense/expense-1", expect.objectContaining({ method: "PUT" })));
+        const request = apiFetchMock.mock.calls.find(([, init]) => init?.method === "PUT")?.[1] as RequestInit;
+        expect(JSON.parse(request.body as string)).toMatchObject({ loyaltyRedemption: "5.00", total: "25.00" });
+    });
+
     afterEach(() => {
         cleanup();
     });
@@ -230,7 +281,10 @@ describe("EditExpenseProvider error handling", () => {
         fireEvent.submit(screen.getByRole("form", { name: "edit form" }));
         await waitFor(() => expect(apiFetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
         const request = apiFetchMock.mock.calls.find(([, init]) => init?.method === "PUT")![1];
-        expect(JSON.parse(request.body)).toMatchObject({ subTotal: "24.48", taxFeeTip: "3.18", total: net, loyaltyRedemption: redeemed });
+        const payload = JSON.parse(request.body);
+        expect(payload).toMatchObject({ subTotal: "24.48", taxFeeTip: "3.18", total: net });
+        expect(payload).not.toHaveProperty("loyaltyRedemption");
+        expect(payload).not.toHaveProperty("clearLoyaltyRedemption");
     });
 
     it.each([["27.66", "0.00"], ["10.00", "17.66"]])("derives the printed subtotal when clearing receipt details for redemption %s", async (redeemed, net) => {
@@ -242,7 +296,7 @@ describe("EditExpenseProvider error handling", () => {
         fireEvent.submit(screen.getByRole("form", { name: "edit form" }));
         await waitFor(() => expect(apiFetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true));
         const request = apiFetchMock.mock.calls.find(([, init]) => init?.method === "PUT")![1];
-        expect(JSON.parse(request.body)).toMatchObject({ subTotal: "27.66", taxFeeTip: "0.00", total: net, loyaltyRedemption: redeemed });
+        expect(JSON.parse(request.body)).toMatchObject({ subTotal: "27.66", taxFeeTip: "0.00", total: net });
     });
 
     it("loads all initial editor data with one page request", async () => {

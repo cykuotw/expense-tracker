@@ -157,6 +157,45 @@ func TestHandleUpdateExpenseOccurredOnSemantics(t *testing.T) {
 
 func stringPointer(value string) *string { return &value }
 
+func TestUpdateExpenseKeepsDiscountSavedSinceMiddlewareRead(t *testing.T) {
+	store := updateExpenseDetailStoreMock()
+	locked := false
+	store.LockGroupCurrencyFn = func(string) (string, error) {
+		locked = true
+		return "CAD", nil
+	}
+	store.GetExpenseByIDFn = func(expenseID string) (*types.Expense, error) {
+		require.True(t, locked)
+		require.Equal(t, mockExpenseID.String(), expenseID)
+		return &types.Expense{
+			ID: mockExpenseID, GroupID: mockGroupID, Currency: "CAD",
+			ReceiptDiscount: new(decimal.NewFromInt(2)), ReceiptDiscountStage: types.ReceiptDiscountIncluded,
+		}, nil
+	}
+	var written *types.Expense
+	store.UpdateExpenseFn = func(expense types.Expense) error {
+		written = new(expense)
+		return nil
+	}
+	response := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(response)
+	ctx.Set("userID", mockCreatorID.String())
+	ctx.Set("expense", &types.Expense{ID: mockExpenseID, GroupID: mockGroupID, Currency: "CAD"})
+	ctx.Set("expensePayload", types.ExpenseUpdatePayload{
+		GroupID: mockGroupID, PayByUserId: mockCreatorID.String(), ExpenseTypeID: mockExpenseTypeID,
+		Description: "Changed description", SubTotal: decimal.NewFromInt(30), Total: decimal.NewFromInt(30),
+		Currency: "CAD", Allocation: exactAllocation(mockUserID, "30"),
+	})
+
+	NewHandler(store, nil, updateExpenseDetailGroupStoreMock(), expenseControllerMock()).handleUpdateExpense(ctx)
+
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	require.NotNil(t, written)
+	require.Equal(t, "Changed description", written.Description)
+	require.Equal(t, types.ReceiptDiscountIncluded, written.ReceiptDiscountStage)
+	require.Equal(t, "2", written.ReceiptDiscount.String())
+}
+
 func TestHandleUpdateExpenseReconcilesItemsInSubmittedOrder(t *testing.T) {
 	store := updateExpenseDetailStoreMock()
 	existingID := uuid.New()

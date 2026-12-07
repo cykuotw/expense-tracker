@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,55 @@ func TestNewDraftHandlerUsesBoundedStageTimeouts(t *testing.T) {
 	assert.Equal(t, 30*time.Second, handler.providerTimeout)
 	assert.Equal(t, 3*time.Second, handler.receiptStoreTimeout)
 	assert.Less(t, handler.preprocessTimeout+handler.providerTimeout+handler.receiptStoreTimeout+2*time.Second, 60*time.Second)
+}
+
+func TestDraftHandlerNegotiatesDiscountSchema(t *testing.T) {
+	for _, version := range []string{"", "2"} {
+		t.Run("version="+version, func(t *testing.T) {
+			now, accountID, requestID, token, secret := draftFixture(t, "image/jpeg")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var request struct {
+					GenerationConfig struct {
+						Schema struct {
+							Properties map[string]json.RawMessage
+						} `json:"responseJsonSchema"`
+					}
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+				properties := request.GenerationConfig.Schema.Properties
+				_, hasDiscount := properties["receiptDiscount"]
+				require.Equal(t, version == "2", hasDiscount)
+				require.Contains(t, properties, "loyaltyRedemption")
+				extraction := `{"merchant":"Market","date":"","currencySuggestion":"CAD","subtotal":"28","tax":"2","tip":"","total":"30","receiptDiscount":"2","receiptDiscountStage":"subtotal","items":[{"description":"Items","quantity":"1","unitPrice":"30","lineTotal":"30"}]}`
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"candidates": []any{map[string]any{
+					"content": map[string]any{"parts": []any{map[string]string{"text": extraction}}}, "finishReason": "STOP",
+				}}}))
+			}))
+			defer server.Close()
+			provider, err := NewGeminiProvider("test-key", DefaultGeminiModel)
+			require.NoError(t, err)
+			provider.endpoint = server.URL
+			handler := NewDraftHandler(RuntimeConfig{FrontendOrigin: "https://app.example.com", CapabilitySecret: secret}, &replayStub{}, provider, nil)
+			handler.now = func() time.Time { return now }
+			request := multipartDraftRequest(token, accountID, requestID, "image/jpeg", encodeTestJPEG(t, 16, 12))
+			if version != "" {
+				request.QueryStringParameters = map[string]string{"draftVersion": version}
+			}
+			response, err := handler.Handle(t.Context(), request)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			var payload DraftResponse
+			require.NoError(t, json.Unmarshal([]byte(response.Body), &payload))
+			require.Equal(t, "30", payload.Draft.Total.Value)
+			if version == "2" {
+				require.Equal(t, "2", payload.Draft.ReceiptDiscount.Value)
+				require.Len(t, payload.Draft.Items, 1)
+			} else {
+				require.Nil(t, payload.Draft.ReceiptDiscount)
+				require.Empty(t, payload.Draft.Items)
+			}
+		})
+	}
 }
 
 func TestDraftHandlerReturnsNormalizedEditableDraft(t *testing.T) {

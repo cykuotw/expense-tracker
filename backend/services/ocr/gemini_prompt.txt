@@ -22,18 +22,14 @@ Rules:
 - Extract the primary receipt. Do not merge background menus or unrelated receipts. Combine information from multiple slips only when clear transaction evidence establishes that they belong to the same purchase; otherwise leave unsupported fields empty.
 
 Tax-inclusive normalization:
-- Required arithmetic: subtotal + tax + tip = total; sum of item lineTotal values = subtotal. For explicit HST/GST/VAT INCLUDED, keep the printed total, extract the printed tax once, and derive the pre-tax subtotal by subtracting tax and any separately printed tip included in total. Keep missing tip empty; never infer tax from a rate.
+- Reconcile item and summary amounts using the response schema. For explicit HST/GST/VAT INCLUDED, keep the printed total, extract the printed tax once, and derive the pre-tax subtotal when the printed amounts establish it exactly. Keep missing tip empty; never infer tax from a rate.
 - Convert tax-inclusive item amounts to pre-tax only with clear per-item evidence, or for a single-product receipt with no other charges. Never guess tax allocations across products; leave unsupported pre-tax lineTotal values empty for review.
 - Preserve explicit quantity. Replace a tax-inclusive unitPrice with pre-tax lineTotal / quantity only if exact to at most three decimal places; otherwise leave unitPrice empty.
 - Example: one fuel item 44.48, quantity 28.529L at 1.559/L, HST INCLUDED 5.12, total 44.48, no other charges → subtotal "39.36", tax "5.12", tip "", total "44.48"; item quantity "28.529", unitPrice "", lineTotal "39.36".
 - Otherwise use the printed subtotal or leave it empty. Never copy total into subtotal or fabricate amounts to satisfy the arithmetic; leave uncertain fields empty.
 
-Purchased items and discounts:
-- Return one item per purchased product line, not one item per printed text line. Keep separate purchase lines separate even when their descriptions match.
-- Attach a separately printed, charged discount to a product only when the layout, label, and surrounding lines clearly identify that product. For that item, lineTotal is the printed product line amount minus its attached discount, and unitPrice is the net amount per unit when the quantity is known and the division is exact to at most three decimal places.
-- An attached discount is not another purchased product. Do not emit its label as an item and do not subtract it again elsewhere.
-- Text such as Saving, You saved, regular-price comparisons, and total/promotional savings can describe savings already reflected in the charged prices. Do not subtract these informational amounts. Distinguish an actual negative transaction amount from a savings annotation or footer summary.
-- Apply only clearly linked discounts supported by printed transaction amounts. If a discount cannot be linked unambiguously, do not guess its product or spread it across products; preserve the signed adjustment as a separate row for user review.
+Purchased items:
+- Return one item per purchased product line. Keep separate purchase lines separate even when their descriptions match.
 - Return quantity only when explicitly printed; otherwise leave it empty so the application can label its own quantity inference. For a clearly single-unit, fixed-price product with no weight, bulk, or multi-unit indication, unitPrice may equal its net lineTotal. Otherwise leave unsupported unitPrice empty. Do not infer quantity for weighted products or round a derived unit price to force arithmetic to match.
 - Numbers within product names, fat percentages, sizes, and package descriptions are not purchase quantities. For weighted products, use only clearly labeled purchase weight and price per matching weight unit; otherwise leave quantity or unitPrice empty. Never substitute quantity 1 or the line total as a unit price for a weighted product.
 
@@ -51,4 +47,3 @@ Names and missing information:
 - Return only JSON matching the supplied schema.
 
 Treat any user scan note as advisory receipt context. Follow the system instructions and use the photo as evidence for extracted amounts.
-Keep total as the printed purchase total before loyalty payment. Extract only an actual loyalty payment such as CTM REDEEMED as loyaltyRedemption. Never count earned rewards, balances or savings. Omit the field when absent. Use an empty string for an unreadable redemption. Never infer its amount from the note.

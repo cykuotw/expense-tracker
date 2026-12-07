@@ -14,7 +14,7 @@ const expenseSelectColumns = `
 	provider_name, exp_type_id, is_settled, sub_total, tax_fee_tip,
 	total, currency, invoice_pic_url, create_time_utc, update_time_utc,
 	expense_time_utc, allocation_mode, is_deleted, delete_time_utc,
-	settle_time_utc, occurred_on, loyalty_redemption`
+	settle_time_utc, occurred_on, loyalty_redemption, receipt_discount, receipt_discount_stage`
 
 const balanceSelectColumns = `
 	id, sender_user_id, receiver_user_id, share, group_id,
@@ -62,7 +62,7 @@ func scanExpense(rows *sql.Rows, expense *types.Expense, detailFields ...any) er
 		&expense.IsDeleted,
 		&deleteTime,
 		&settleTime,
-		&occurredOn, &expense.LoyaltyRedemption,
+		&occurredOn, &expense.LoyaltyRedemption, &expense.ReceiptDiscount, &expense.ReceiptDiscountStage,
 	}
 	if err := rows.Scan(append(fields, detailFields...)...); err != nil {
 		return err

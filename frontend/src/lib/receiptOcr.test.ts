@@ -102,7 +102,7 @@ describe("receipt OCR client", () => {
         await expect(requestReceiptDraft(receipt, "account-1")).resolves.toMatchObject({ merchant: { value: "Cafe" } });
         expect(apiFetchMock).toHaveBeenCalledWith("/ocr/capabilities", expect.objectContaining({ method: "POST" }));
         expect(fetchMock).toHaveBeenCalledWith(
-            "https://api.example.test/api/v0/ocr/drafts",
+            "https://api.example.test/api/v0/ocr/drafts?draftVersion=2",
             expect.objectContaining({
                 credentials: "omit",
                 body: expect.any(FormData),

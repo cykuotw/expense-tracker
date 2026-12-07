@@ -13,14 +13,14 @@ import { ConfirmedReceiptDetails } from "@/components/expense/ConfirmedReceiptDe
 import { ExpenseDateInput } from "@/components/expense/ExpenseDateInput";
 import { useCreateExpense } from "@/hooks/CreateExpenseContextHooks";
 import { editableOCRDraft } from "@/lib/receiptOcr";
-import { outOfPocket, validateReceiptExpense } from "@/lib/receiptDraft";
+import { hasReceiptAdjustments, outOfPocket, validateReceiptExpense } from "@/lib/receiptDraft";
 import { isDateOnly } from "@/lib/dateOnly";
 import { formatMoney, moneyInputStep } from "@/lib/money";
 import { Separator } from "@/components/ui/separator";
 import ReceiptRedemptionReview from "./ReceiptRedemptionReview";
 import ReceiptScanUsage from "./ReceiptScanUsage";
 import { ExpenseTypePicker } from "@/components/expense/ExpenseTypePicker";
-import type { EditableOCRDraft, EditableOCRField, ReviewedReceiptDraft } from "@/types/ocr";
+import type { EditableOCRDraft, EditableOCRField, ReceiptAdjustments, ReviewedReceiptDraft } from "@/types/ocr";
 
 function ReviewCue({ field, id }: { field: EditableOCRField; id?: string }) {
     return field.requiresReview && !field.edited ? <Badge id={id} variant="secondary">Check</Badge> : null;
@@ -78,6 +78,7 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
         selectedGroupId,
         currency,
         amountDigits,
+        groupMembersLoadStatus,
         occurredOn,
         ocrStatus,
         ocrDraft,
@@ -114,6 +115,8 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
     const { finish } = useReturnNavigation(returnTo);
     const reviewValidation = useMemo(() => draft ? validateReceiptExpense({
         loyaltyRedemption: draft.loyaltyRedemption,
+        receiptDiscount: draft.receiptDiscount,
+        receiptDiscountStage: draft.receiptDiscountStage,
         merchant: draft.merchant.value,
         subtotal: draft.subtotal.value,
         tax: draft.tax.value,
@@ -129,9 +132,15 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
         })),
     }, amountDigits) : null, [amountDigits, draft]);
     const redemption = draft?.loyaltyRedemption;
-    const setRedemption = (value: string | undefined) => setDraft(current => current && ({ ...current, loyaltyRedemption: value }));
+    const adjustments = {
+        loyaltyRedemption: redemption,
+        receiptDiscount: draft?.receiptDiscount,
+        receiptDiscountStage: draft?.receiptDiscountStage,
+    };
+    const setAdjustments = (values: ReceiptAdjustments) => setDraft(current => current && ({ ...current, ...values }));
     const net = redemption === undefined ? draft?.total.value : outOfPocket(draft?.total.value ?? "", redemption, amountDigits);
     const dateValid = Boolean(draft && isDateOnly(draft.date.value));
+    const groupReady = groupMembersLoadStatus === "ready";
 
     useEffect(() => {
         if (reviewValidation?.message) setDetailsOpen(true);
@@ -143,7 +152,7 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
     };
 
     const apply = () => {
-        if (!draft || !reviewValidation?.valid || net == null || !dateValid) return;
+        if (!groupReady || !draft || !reviewValidation?.valid || net == null || !dateValid) return;
         const reviewed: ReviewedReceiptDraft = {
             ...(categoryCanApply ? { expenseTypeId: categoryId } : {}),
             merchant: draft.merchant.value.trim(),
@@ -153,7 +162,7 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
             tax: draft.tax.value,
             tip: draft.tip.value,
             total: net,
-            ...(redemption === undefined ? {} : { loyaltyRedemption: redemption }),
+            ...adjustments,
             items: draft.items.map((item) => ({
                 id: item.id,
                 description: item.description.value,
@@ -294,18 +303,26 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
                                 {!dateValid ? <FieldError id="receipt-date-error">Choose a valid date.</FieldError> : null}
                             </Field>
                             <div className="sm:col-span-2">
-                                <ReviewField label={redemption === undefined ? "Total" : "Printed total"} field={draft.total} type="number" step={amountDigits === null ? undefined : moneyInputStep(amountDigits)} onChange={(field) => updateSummary("total", field)} />
+                                <ReviewField label={hasReceiptAdjustments(adjustments) ? "Printed total" : "Total"} field={draft.total} type="number" step={amountDigits === null ? undefined : moneyInputStep(amountDigits)} onChange={(field) => updateSummary("total", field)} />
                             </div>
                         </FieldGroup>
                         <ReceiptRedemptionReview
                             note={verifiedScanNote}
-                            conflict={ocrDraft?.redemptionNoteConflict}
-                            printedRedemption={ocrDraft?.loyaltyRedemption?.value}
+                            redemptionConflict={ocrDraft?.redemptionNoteConflict}
+                            discountConflict={ocrDraft?.discountNoteConflict}
+                            printedRedemption={ocrDraft?.loyaltyRedemption}
+                            printedDiscount={ocrDraft?.receiptDiscount}
                             printedTotal={draft.total.value}
-                            redemption={redemption}
+                            adjustments={adjustments}
                             net={net}
+                            subtotal={reviewValidation?.subTotal ?? draft.subtotal.value}
+                            tax={reviewValidation?.taxFeeTip ?? ""}
                             currency={currency}
-                            onChange={setRedemption}
+                            digits={amountDigits}
+                            adjustmentError={hasReceiptAdjustments(adjustments)
+                                ? reviewValidation?.section === "items" ? "Check the item amounts in Breakdown before applying these values." : reviewValidation?.message
+                                : null}
+                            onChange={setAdjustments}
                         />
                         {draft.currencySuggestion.value && draft.currencySuggestion.value.toUpperCase() !== currency.toUpperCase() ? (
                             <p className="mt-3 text-sm text-destructive">Receipt says {draft.currencySuggestion.value.toUpperCase()}, but this expense uses {currency}. Check the amounts.</p>
@@ -361,14 +378,18 @@ export default function ReceiptDraftReview({ photoURL, onEditPhoto, mainRef }: R
                                     <ReviewField label="Tax" field={draft.tax} type="number" step={amountDigits === null ? undefined : moneyInputStep(amountDigits)} onChange={(field) => updateSummary("tax", field)} />
                                     <ReviewField label="Tip" field={draft.tip} type="number" step={amountDigits === null ? undefined : moneyInputStep(amountDigits)} onChange={(field) => updateSummary("tip", field)} />
                                 </FieldGroup>
-                                {reviewValidation?.message && reviewValidation.section !== "items" ? <FieldError className="mt-4">{reviewValidation.message}</FieldError> : null}
+                                {reviewValidation?.message && reviewValidation.section !== "items" && !hasReceiptAdjustments(adjustments)
+                                    ? <FieldError className="mt-4">{reviewValidation.message}</FieldError> : null}
                             </section>
                         </div>
                     </details>
                     {ocrUsage ? <ReceiptScanUsage usage={ocrUsage} /> : null}
                     <div className="receipt-workspace-actions flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <p className="hidden text-sm text-muted-foreground sm:block">You’ll choose who paid and how to split next.</p>
-                        <Button type="button" className="min-h-12 w-full sm:w-auto" disabled={!reviewValidation?.valid || net == null || !dateValid} onClick={apply}><Icon path={mdiCheck} size={0.85} data-icon="inline-start" aria-hidden="true" />Use reviewed values</Button>
+                        <Button type="button" className="min-h-12 w-full sm:w-auto" disabled={!groupReady || !reviewValidation?.valid || net == null || !dateValid} onClick={apply}>
+                            <Icon path={mdiCheck} size={0.85} data-icon="inline-start" aria-hidden="true" />
+                            {groupReady ? "Use reviewed values" : groupMembersLoadStatus === "loading" ? "Loading group currency…" : "Group currency unavailable"}
+                        </Button>
                     </div>
                 </div>
             </div>

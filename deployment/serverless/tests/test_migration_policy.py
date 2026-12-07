@@ -71,7 +71,7 @@ class MigrationPolicyTest(unittest.TestCase):
     def test_repository_manifest_matches_current_migrations(self) -> None:
         manifest = validate_repository(REPO)
         self.assertEqual(manifest.baseline_version, 35)
-        self.assertEqual(len(manifest.migrations), 10)
+        self.assertEqual(len(manifest.migrations), 11)
         migration = manifest.migrations[0]
         self.assertEqual(migration.version, 36)
         self.assertEqual(migration.name, "add_multi_currency_accounting")
@@ -87,6 +87,10 @@ class MigrationPolicyTest(unittest.TestCase):
         self.assertEqual(receipts.version, 39)
         self.assertEqual(receipts.name, "add_expense_receipts")
         self.assertEqual(confirmed_items.deployment, "online")
+        receipt_discount = manifest.migrations[-1]
+        self.assertEqual(receipt_discount.version, 46)
+        self.assertEqual(receipt_discount.name, "add_receipt_discount")
+        self.assertEqual(receipt_discount.application_rollback, "follow_up_required")
 
     def test_empty_ocr_contract_requires_compatible_app_rollback(self) -> None:
         manifest = validate_repository(REPO)

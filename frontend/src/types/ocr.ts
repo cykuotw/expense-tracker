@@ -1,3 +1,11 @@
+export type ReceiptDiscountStage = "subtotal" | "total" | "included";
+
+export interface ReceiptAdjustments {
+    loyaltyRedemption?: string;
+    receiptDiscount?: string;
+    receiptDiscountStage?: ReceiptDiscountStage;
+}
+
 export type OCRProvenance = "provider" | "inferred";
 
 export interface OCRScanUsage {
@@ -22,6 +30,9 @@ export interface OCRItem {
 
 export interface OCRDraft {
     redemptionNoteConflict?: boolean;
+    discountNoteConflict?: boolean;
+    receiptDiscount?: OCRField;
+    receiptDiscountStage?: ReceiptDiscountStage;
     loyaltyRedemption?: OCRField;
     suggestedExpenseTypeId?: string;
     categoryReason?: string;
@@ -48,8 +59,7 @@ export interface EditableOCRItem {
     lineTotal: EditableOCRField;
 }
 
-export interface EditableOCRDraft {
-    loyaltyRedemption?: string;
+export interface EditableOCRDraft extends ReceiptAdjustments {
     merchant: EditableOCRField;
     date: EditableOCRField;
     currencySuggestion: EditableOCRField;
@@ -69,8 +79,7 @@ export interface ConfirmedExpenseItem {
     lineTotal: string;
 }
 
-export interface ReviewedReceiptDraft {
-    loyaltyRedemption?: string;
+export interface ReviewedReceiptDraft extends ReceiptAdjustments {
     expenseTypeId?: string;
     merchant: string;
     date: string;

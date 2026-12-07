@@ -162,10 +162,13 @@ export default function ReceiptScanPage() {
                                             <FieldLabel htmlFor="receipt-scan-note">Scan note (optional)</FieldLabel>
                                             <textarea id="receipt-scan-note" rows={2} value={scanNote}
                                                 onChange={(event) => setScanNote(event.target.value)}
-                                                aria-describedby={noteTooLong ? "receipt-scan-note-hint receipt-scan-note-error" : "receipt-scan-note-hint"}
+                                                aria-describedby={noteTooLong ? "receipt-scan-note-example receipt-scan-note-hint receipt-scan-note-error" : "receipt-scan-note-example receipt-scan-note-hint"}
                                                 aria-invalid={noteTooLong}
                                                 className="expense-form-input-shell min-h-20 w-full rounded-2xl border border-border bg-background px-4 py-3 text-base focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-invalid:border-destructive md:text-sm" />
-                                            <FieldDescription id="receipt-scan-note-hint">Add context for the scan, such as rewards used to pay. Group members who can view the saved expense can read this note.</FieldDescription>
+                                            <FieldDescription id="receipt-scan-note-example">
+                                                Example: Check coupons in the total.<br />List rewards used to pay.
+                                            </FieldDescription>
+                                            <FieldDescription id="receipt-scan-note-hint">Group members who can view the saved expense can read this note.</FieldDescription>
                                             {noteTooLong ? <FieldError id="receipt-scan-note-error">Shorten the note before scanning.</FieldError> : null}
                                         </Field>
                                     </FieldGroup>

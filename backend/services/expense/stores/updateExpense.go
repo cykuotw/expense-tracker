@@ -33,7 +33,7 @@ func (s *Store) UpdateExpense(expense types.Expense) error {
 		"currency = $11, " +
 		"invoice_pic_url = $12, " +
 		"allocation_mode = $13, " +
-		"loyalty_redemption = $16, occurred_on = COALESCE(NULLIF($14, '')::date, occurred_on) " +
+		"loyalty_redemption = $16, receipt_discount = $17, receipt_discount_stage = $18, occurred_on = COALESCE(NULLIF($14, '')::date, occurred_on) " +
 		"WHERE id = $15;"
 	_, err := s.db.Exec(query,
 		expense.Description, expense.GroupID,
@@ -42,7 +42,7 @@ func (s *Store) UpdateExpense(expense types.Expense) error {
 		expense.ProviderName,
 		expense.ExpenseTypeID, expense.IsSettled, expense.SubTotal,
 		expense.TaxFeeTip, expense.Total, expense.Currency,
-		expense.InvoicePicUrl, expense.AllocationMode, expense.OccurredOn, expense.ID, expense.LoyaltyRedemption)
+		expense.InvoicePicUrl, expense.AllocationMode, expense.OccurredOn, expense.ID, expense.LoyaltyRedemption, expense.ReceiptDiscount, expense.ReceiptDiscountStage)
 	if err != nil {
 		return err
 	}

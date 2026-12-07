@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import Icon from "@mdi/react";
 import { mdiArrowDown, mdiArrowUp, mdiDeleteOutline, mdiPlus, mdiChevronDown } from "@mdi/js";
 
@@ -32,6 +32,11 @@ interface ConfirmedReceiptDetailsProps {
     embedded?: boolean;
     currency?: string;
     amountDigits?: number | null;
+    amountAdjustments?: ReactNode;
+    subtotalLabel?: string;
+    subtotalDescription?: string;
+    editUnavailableMessage?: string;
+    disclosure?: { expanded: boolean; onToggle: () => void; summary?: string };
 }
 
 const newItem = (): ConfirmedExpenseItem => ({
@@ -86,11 +91,18 @@ export function ConfirmedReceiptDetails({
     embedded = false,
     currency,
     amountDigits,
+    amountAdjustments,
+    subtotalLabel = "Subtotal (optional)",
+    subtotalDescription = "Leave blank to use total minus tax and tip.",
+    editUnavailableMessage,
+    disclosure,
 }: ConfirmedReceiptDetailsProps) {
     const [itemsExpanded, setItemsExpanded] = useState(false);
     const itemsPanelId = useId();
     const itemsVisible = !collapseItems || !showSummaryFields || itemsExpanded || Boolean(validationMessage);
     const titleId = useId();
+    const detailsPanelId = useId();
+    const editMessageId = useId();
     const itemSummary = `${items.length} ${items.length === 1 ? "item" : "items"}${subtotal.trim() ? ` · Subtotal ${currency && amountDigits != null ? formatMoney(subtotal, amountDigits, currency) : [subtotal, currency].filter(Boolean).join(" ")}` : " · Subtotal calculated from total"}`;
     const [openItemId, setOpenItemId] = useState<string | null>(null);
     const addItem = () => {
@@ -112,15 +124,24 @@ export function ConfirmedReceiptDetails({
     return (
         <section className={cn("receipt-details min-w-0", !embedded && "panel-card rounded-2xl p-4 sm:p-6", showSummaryFields && "mt-5")} aria-labelledby={titleId}>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                    <h2 id={titleId} className="text-base font-medium">{showSummaryFields ? "Receipt details" : "Items"}</h2>
-                    {!embedded ? <p className="mt-1 text-sm text-muted-foreground">{showSummaryFields ? "Merchant and receipt amounts" : itemSummary}</p> : null}
+                <div className={cn("min-w-0", disclosure && "flex-1")}>
+                    <h2 id={titleId} className="text-base font-medium">
+                        {disclosure ? (
+                            <ExpenseSectionToggle expanded={disclosure.expanded} controls={detailsPanelId}
+                                onToggle={disclosure.onToggle} summary={disclosure.summary}>Receipt details</ExpenseSectionToggle>
+                        ) : showSummaryFields ? "Receipt details" : "Items"}
+                    </h2>
+                    {!embedded && !disclosure ? <p className="mt-1 text-sm text-muted-foreground">{showSummaryFields ? "Merchant and receipt amounts" : itemSummary}</p> : null}
                 </div>
                 {!showSummaryFields ? <Button type="button" variant="outline" className="min-h-11" onClick={addItem}>
                     <Icon path={mdiPlus} size={0.8} data-icon="inline-start" aria-hidden="true" />Add item
                 </Button> : null}
             </div>
 
+            <div id={detailsPanelId} hidden={disclosure?.expanded === false}>
+            {editUnavailableMessage ? <p id={editMessageId} className="mt-4 text-sm text-muted-foreground" role="status">{editUnavailableMessage}</p> : null}
+            <fieldset disabled={Boolean(editUnavailableMessage)} aria-describedby={editUnavailableMessage ? editMessageId : undefined} className="min-w-0">
+            <legend className="sr-only">{showSummaryFields ? "Receipt fields" : "Item fields"}</legend>
             {showSummaryFields ? <FieldGroup className="mt-4 gap-4">
                 <ItemField label="Merchant" value={merchant} onChange={onMerchantChange} maxLength={256} />
                 <FieldGroup className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -129,11 +150,12 @@ export function ConfirmedReceiptDetails({
                         ["Tax", tax, onTaxChange],
                         ["Tip", tip, onTipChange],
                     ] as const).map(([label, value, onChange]) => (
-                        <ItemField key={label} label={label === "Subtotal" ? "Subtotal (optional)" : label}
-                            description={label === "Subtotal" ? "Leave blank to use total minus tax and tip." : undefined}
+                        <ItemField key={label} label={label === "Subtotal" ? subtotalLabel : label}
+                            description={label === "Subtotal" ? subtotalDescription : undefined}
                             value={value} onChange={onChange} numeric type="number" step={amountStep} />
                     ))}
                 </FieldGroup>
+                {amountAdjustments}
                 <Separator />
             </FieldGroup> : null}
 
@@ -198,6 +220,8 @@ export function ConfirmedReceiptDetails({
                 })}
                 {items.length === 0 ? <p className="text-sm text-muted-foreground">No items yet. Add an item to include a breakdown.</p> : null}
             </div> : null}
+            </div>
+            </fieldset>
             </div>
         </section>
     );

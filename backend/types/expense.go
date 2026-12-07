@@ -55,6 +55,7 @@ type ExpenseAllocationPayload struct {
 }
 
 type ExpenseTransactionStore interface {
+	GetExpenseByID(expenseID string) (*Expense, error)
 	GetCategoryBreakdownsByExpenseIDs(expenseIDs []string) (map[string][]ExpenseCategoryAmount, error)
 	ReplaceExpenseCategoryBreakdown(expenseID uuid.UUID, rows []ExpenseCategoryAmount) error
 	LockGroupCurrency(groupID string) (string, error)
@@ -134,6 +135,14 @@ type ReceiptScanSummary struct {
 	EstimatedCostUSD *decimal.Decimal `json:"estimatedCostUsd,omitempty"`
 }
 
+type ReceiptDiscountStage string
+
+const (
+	ReceiptDiscountSubtotal ReceiptDiscountStage = "subtotal"
+	ReceiptDiscountTotal    ReceiptDiscountStage = "total"
+	ReceiptDiscountIncluded ReceiptDiscountStage = "included"
+)
+
 type Expense struct {
 	OCRRequestID         *string
 	ReceiptScanNote      string
@@ -152,6 +161,8 @@ type Expense struct {
 	ProviderName         string
 	IsSettled            bool
 	SettleTime           time.Time
+	ReceiptDiscount      *decimal.Decimal
+	ReceiptDiscountStage ReceiptDiscountStage
 	LoyaltyRedemption    *decimal.Decimal
 	SubTotal             decimal.Decimal
 	TaxFeeTip            decimal.Decimal
@@ -171,42 +182,48 @@ type ExpenseType struct {
 
 // Payloads
 type ExpensePayload struct {
-	ReceiptScan       *ConfirmedReceiptScan    `json:"receiptScan,omitempty"`
-	CategoryBreakdown []ExpenseCategoryAmount  `json:"categoryBreakdown"`
-	Description       string                   `json:"description"`
-	GroupID           string                   `json:"groupId"`
-	CreateByUserID    string                   `json:"createByUserId"`
-	PayByUserId       string                   `json:"payByUserId"`
-	ProviderName      string                   `json:"providerName"`
-	ExpenseTypeID     string                   `json:"expTypeId"`
-	LoyaltyRedemption *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
-	SubTotal          decimal.Decimal          `json:"subTotal"`
-	TaxFeeTip         decimal.Decimal          `json:"taxFeeTip"`
-	Total             decimal.Decimal          `json:"total"`
-	Currency          string                   `json:"currency"`
-	InvoicePicUrl     string                   `json:"invoiceUrl"`
-	OccurredOn        *string                  `json:"occurredOn"`
-	Items             []ItemPayload            `json:"items"`
-	Allocation        ExpenseAllocationPayload `json:"allocation"`
-	Receipt           *ReceiptChoice           `json:"receipt,omitempty"`
+	ReceiptScan          *ConfirmedReceiptScan    `json:"receiptScan,omitempty"`
+	CategoryBreakdown    []ExpenseCategoryAmount  `json:"categoryBreakdown"`
+	Description          string                   `json:"description"`
+	GroupID              string                   `json:"groupId"`
+	CreateByUserID       string                   `json:"createByUserId"`
+	PayByUserId          string                   `json:"payByUserId"`
+	ProviderName         string                   `json:"providerName"`
+	ExpenseTypeID        string                   `json:"expTypeId"`
+	ReceiptDiscount      *decimal.Decimal         `json:"receiptDiscount,omitempty"`
+	ReceiptDiscountStage ReceiptDiscountStage     `json:"receiptDiscountStage,omitempty"`
+	LoyaltyRedemption    *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
+	SubTotal             decimal.Decimal          `json:"subTotal"`
+	TaxFeeTip            decimal.Decimal          `json:"taxFeeTip"`
+	Total                decimal.Decimal          `json:"total"`
+	Currency             string                   `json:"currency"`
+	InvoicePicUrl        string                   `json:"invoiceUrl"`
+	OccurredOn           *string                  `json:"occurredOn"`
+	Items                []ItemPayload            `json:"items"`
+	Allocation           ExpenseAllocationPayload `json:"allocation"`
+	Receipt              *ReceiptChoice           `json:"receipt,omitempty"`
 }
 
 type ExpenseUpdatePayload struct {
-	CategoryBreakdown []ExpenseCategoryAmount  `json:"categoryBreakdown"`
-	Description       string                   `json:"description"`
-	GroupID           uuid.UUID                `json:"groupId"`
-	PayByUserId       string                   `json:"payByUserId"`
-	ExpenseTypeID     uuid.UUID                `json:"expTypeId"`
-	ProviderName      string                   `json:"providerName"`
-	LoyaltyRedemption *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
-	SubTotal          decimal.Decimal          `json:"subTotal"`
-	TaxFeeTip         decimal.Decimal          `json:"taxFeeTip"`
-	Total             decimal.Decimal          `json:"total"`
-	Currency          string                   `json:"currency"`
-	InvoicePicUrl     string                   `json:"invoiceUrl"`
-	OccurredOn        *string                  `json:"occurredOn"`
-	Items             []ItemUpdatePayload      `json:"items"`
-	Allocation        ExpenseAllocationPayload `json:"allocation"`
+	ClearReceiptDiscount   bool                     `json:"clearReceiptDiscount,omitempty"`
+	ClearLoyaltyRedemption bool                     `json:"clearLoyaltyRedemption,omitempty"`
+	CategoryBreakdown      []ExpenseCategoryAmount  `json:"categoryBreakdown"`
+	Description            string                   `json:"description"`
+	GroupID                uuid.UUID                `json:"groupId"`
+	PayByUserId            string                   `json:"payByUserId"`
+	ExpenseTypeID          uuid.UUID                `json:"expTypeId"`
+	ProviderName           string                   `json:"providerName"`
+	ReceiptDiscount        *decimal.Decimal         `json:"receiptDiscount,omitempty"`
+	ReceiptDiscountStage   ReceiptDiscountStage     `json:"receiptDiscountStage,omitempty"`
+	LoyaltyRedemption      *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
+	SubTotal               decimal.Decimal          `json:"subTotal"`
+	TaxFeeTip              decimal.Decimal          `json:"taxFeeTip"`
+	Total                  decimal.Decimal          `json:"total"`
+	Currency               string                   `json:"currency"`
+	InvoicePicUrl          string                   `json:"invoiceUrl"`
+	OccurredOn             *string                  `json:"occurredOn"`
+	Items                  []ItemUpdatePayload      `json:"items"`
+	Allocation             ExpenseAllocationPayload `json:"allocation"`
 }
 
 type ExpenseResponseBrief struct {
@@ -240,31 +257,33 @@ type GroupOverviewResponse struct {
 }
 
 type ExpenseResponse struct {
-	ReceiptScan       *ReceiptScanSummary      `json:"receiptScan,omitempty"`
-	ProviderName      string                   `json:"providerName"`
-	CategoryBreakdown []ExpenseCategoryAmount  `json:"categoryBreakdown"`
-	GroupIsActive     bool                     `json:"groupIsActive"`
-	ID                uuid.UUID                `json:"expenseId"`
-	Description       string                   `json:"description"`
-	CreatedByUserID   uuid.UUID                `json:"createdByUserID"`
-	CreatedByUsername string                   `json:"createdByUsername"`
-	ExpenseTypeId     uuid.UUID                `json:"expenseTypeId"`
-	ExpenseType       string                   `json:"expenseType"`
-	ExpenseCategory   string                   `json:"expenseCategory"`
-	LoyaltyRedemption *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
-	SubTotal          decimal.Decimal          `json:"subTotal"`
-	TaxFeeTip         decimal.Decimal          `json:"taxFeeTip"`
-	Total             decimal.Decimal          `json:"total"`
-	Currency          string                   `json:"currency"`
-	ExpenseTime       time.Time                `json:"expenseTime"`
-	OccurredOn        string                   `json:"occurredOn"`
-	InvoicePicUrl     string                   `json:"invoiceUrl"`
-	CurrentUser       string                   `json:"currentUser"`
-	GroupId           string                   `json:"groupId"`
-	Allocation        ExpenseAllocationPayload `json:"allocation"`
-	Items             []ItemResponse           `json:"items"`
-	Ledgers           []LedgerResponse         `json:"ledgers"`
-	Receipt           *ExpenseReceiptSummary   `json:"receipt,omitempty"`
+	ReceiptScan          *ReceiptScanSummary      `json:"receiptScan,omitempty"`
+	ProviderName         string                   `json:"providerName"`
+	CategoryBreakdown    []ExpenseCategoryAmount  `json:"categoryBreakdown"`
+	GroupIsActive        bool                     `json:"groupIsActive"`
+	ID                   uuid.UUID                `json:"expenseId"`
+	Description          string                   `json:"description"`
+	CreatedByUserID      uuid.UUID                `json:"createdByUserID"`
+	CreatedByUsername    string                   `json:"createdByUsername"`
+	ExpenseTypeId        uuid.UUID                `json:"expenseTypeId"`
+	ExpenseType          string                   `json:"expenseType"`
+	ExpenseCategory      string                   `json:"expenseCategory"`
+	ReceiptDiscount      *decimal.Decimal         `json:"receiptDiscount,omitempty"`
+	ReceiptDiscountStage ReceiptDiscountStage     `json:"receiptDiscountStage,omitempty"`
+	LoyaltyRedemption    *decimal.Decimal         `json:"loyaltyRedemption,omitempty"`
+	SubTotal             decimal.Decimal          `json:"subTotal"`
+	TaxFeeTip            decimal.Decimal          `json:"taxFeeTip"`
+	Total                decimal.Decimal          `json:"total"`
+	Currency             string                   `json:"currency"`
+	ExpenseTime          time.Time                `json:"expenseTime"`
+	OccurredOn           string                   `json:"occurredOn"`
+	InvoicePicUrl        string                   `json:"invoiceUrl"`
+	CurrentUser          string                   `json:"currentUser"`
+	GroupId              string                   `json:"groupId"`
+	Allocation           ExpenseAllocationPayload `json:"allocation"`
+	Items                []ItemResponse           `json:"items"`
+	Ledgers              []LedgerResponse         `json:"ledgers"`
+	Receipt              *ExpenseReceiptSummary   `json:"receipt,omitempty"`
 }
 
 type ExpenseTypeResponse struct {

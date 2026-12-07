@@ -35,6 +35,9 @@ type Item struct {
 
 // Result is provider-neutral OCR output suitable for an editable expense draft.
 type Result struct {
+	ReceiptDiscount        *Field     `json:"receiptDiscount,omitempty"`
+	ReceiptDiscountStage   string     `json:"receiptDiscountStage,omitempty"`
+	DiscountNoteConflict   bool       `json:"discountNoteConflict,omitzero"`
 	RedemptionNoteConflict bool       `json:"redemptionNoteConflict,omitzero"`
 	LoyaltyRedemption      *Field     `json:"loyaltyRedemption,omitempty"`
 	SuggestedExpenseTypeID string     `json:"suggestedExpenseTypeId,omitempty"`
@@ -91,6 +94,14 @@ func PrepareDraft(result Result) Result {
 func normalizeDraftFields(result *Result) {
 	normalizeDateField(&result.Date)
 	moneyFields := []*Field{&result.Subtotal, &result.Tax, &result.Tip, &result.Total}
+	if result.ReceiptDiscount != nil {
+		result.ReceiptDiscount = new(*result.ReceiptDiscount)
+		moneyFields = append(moneyFields, result.ReceiptDiscount)
+	}
+	if result.LoyaltyRedemption != nil {
+		result.LoyaltyRedemption = new(*result.LoyaltyRedemption)
+		moneyFields = append(moneyFields, result.LoyaltyRedemption)
+	}
 	for index := range result.Items {
 		item := &result.Items[index]
 		moneyFields = append(moneyFields, &item.UnitPrice, &item.LineTotal)

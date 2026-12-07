@@ -1,4 +1,5 @@
-import { printedReceiptTotal } from "@/lib/receiptDraft";
+import { hasReceiptAdjustments } from "@/lib/receiptDraft";
+import { ReceiptAmountRows } from "@/components/receipt/ReceiptAdjustments";
 import { useId, useState, type ReactNode } from "react";
 import { ExpenseSectionToggle } from "@/components/expense/ExpenseSectionToggle";
 import ReceiptViewer from "@/components/receipt/ReceiptViewer";
@@ -314,8 +315,7 @@ function ExpenseSummary({
                 <CardHeader className="gap-2 px-5 sm:px-6 md:px-8">
                     <div className="section-label">Expense summary</div>
                     <CardTitle>
-                        <h2 id="expense-summary-title">{expenseDetail.loyaltyRedemption === undefined ? "Total" : "Out of pocket"}</h2>
-                        {expenseDetail.loyaltyRedemption !== undefined && <p>Printed total {printedReceiptTotal(expenseDetail.total, expenseDetail.loyaltyRedemption, amountDigits) || "unavailable"} · Loyalty redemption {expenseDetail.loyaltyRedemption} {expenseDetail.currency}</p>}
+                        <h2 id="expense-summary-title">{hasReceiptAdjustments(expenseDetail) ? "Out of pocket" : "Total"}</h2>
                     </CardTitle>
                     <CardDescription>
                         The recorded amount for this expense.
@@ -330,6 +330,12 @@ function ExpenseSummary({
                         )}
                     </div>
 
+                    {hasReceiptAdjustments(expenseDetail) ? (
+                        <div className="max-w-lg border-t border-border pt-4">
+                            <ReceiptAmountRows adjustments={expenseDetail} total={expenseDetail.total} subtotal={expenseDetail.subTotal}
+                                tax={expenseDetail.taxFeeTip} currency={expenseDetail.currency} digits={amountDigits} />
+                        </div>
+                    ) : null}
                     <dl className="grid gap-3 sm:grid-cols-3">
                         <SummaryDetail
                             label="Expense date"
@@ -558,11 +564,12 @@ function ReceiptDetails({
         amountDigits
     );
     const hasTaxFeeTip = Number(expenseDetail.taxFeeTip) !== 0;
+    const subtotalLabel = expenseDetail.receiptDiscountStage === "subtotal" ? "Subtotal after discount" : "Subtotal";
 
     return (
         <ExpenseDetailSection
             title="Items"
-            summary={`${items.length} ${items.length === 1 ? "item" : "items"}${subtotal ? ` · Subtotal ${subtotal}` : ""}`}
+            summary={`${items.length} ${items.length === 1 ? "item" : "items"}${subtotal ? ` · ${subtotalLabel} ${subtotal}` : ""}`}
         >
             {items.length > 0 ? (
                 <ol className="expense-detail-items flex flex-col">
@@ -611,16 +618,20 @@ function ReceiptDetails({
                     No itemized receipt details were saved.
                 </div>
             )}
-            <Separator />
-            <dl className="flex flex-col gap-3">
-                {subtotal ? <MoneyRow label="Subtotal" value={subtotal} /> : null}
-                {hasTaxFeeTip && taxFeeTip ? <MoneyRow label="Tax, fees & tip" value={taxFeeTip} /> : null}
-                <MoneyRow
-                    label="Total"
-                    value={formatExpenseMoney(expenseDetail.total, expenseDetail.currency, amountDigits) ?? expenseDetail.total}
-                    emphasized
-                />
-            </dl>
+            {!hasReceiptAdjustments(expenseDetail) ? (
+                <>
+                    <Separator />
+                    <dl className="flex flex-col gap-3">
+                        {subtotal ? <MoneyRow label="Subtotal" value={subtotal} /> : null}
+                        {hasTaxFeeTip && taxFeeTip ? <MoneyRow label="Tax, fees & tip" value={taxFeeTip} /> : null}
+                        <MoneyRow
+                            label="Total"
+                            value={formatExpenseMoney(expenseDetail.total, expenseDetail.currency, amountDigits) ?? expenseDetail.total}
+                            emphasized
+                        />
+                    </dl>
+                </>
+            ) : null}
         </ExpenseDetailSection>
     );
 }

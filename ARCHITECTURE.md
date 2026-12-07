@@ -60,8 +60,11 @@ Daily EventBridge -------------------------> Delivery Lambda (VPC)
   prompt and request-local JSON Schema produce editable draft fields and an
   optional category suggestion in the same model call. Category IDs must match
   supplied choices; invalid suggestions are dropped without discarding valid
-  receipt values. Receipt review defaults to General when no usable suggestion
-  exists and applies the visible category only on confirmation; existing category
+  receipt values. The frontend opts in to receipt discount fields on
+  `/ocr/drafts?draftVersion=2`. Requests without that version receive draft
+  values that use the original receipt arithmetic. Receipt review defaults
+  to General when no usable suggestion exists and applies the visible category
+  only on confirmation; existing category
   breakdowns are preserved. The catalog is already loaded by expense form options
   and does not grant authorization. Capability MIME checks apply to the image
   part and detected format. Raw-image uploads are no longer accepted, so client
@@ -485,13 +488,17 @@ and `frontend/src/lib/api.ts`. Do not duplicate endpoint details here.
   accounting state before changing the lifecycle.
 - Confirmed expense items are ordered by a stable zero-based position. Their
   description and line total are authoritative; quantity, unit, and unit price
-  are optional supporting values. Item totals must equal the expense subtotal
-  at the currency's configured precision. OCR confidence, provider metadata,
-  and unconfirmed suggestions never enter this durable item contract.
-- A confirmed loyalty redemption is optional. On redeemed expenses, subtotal
-  and tax/fees/tip retain the printed amounts. Their sum minus the redemption
-  equals the stored total used for spending and allocation. Full redemption
-  permits a zero total. Ordinary expenses still require a positive total.
+  are optional supporting values. Item totals, less any separate pre-tax
+  receipt discount, must equal the printed subtotal at the currency's
+  configured precision. OCR confidence, provider metadata, and unconfirmed
+  suggestions never enter this durable item contract.
+- Confirmed receipt discounts and loyalty redemptions are optional. Subtotal
+  and tax/fees/tip retain the printed amounts. Their sum less a separately
+  applied post-tax discount is the purchase total. A discount marked as
+  included is already reflected in those amounts. The purchase total less
+  loyalty redemption equals the stored out-of-pocket total used for spending
+  and allocation. Full redemption permits a zero total. Ordinary expenses
+  require a positive total.
 - An expense may classify its final total across 2–20 ordered, distinct expense
   types. Exact positive category amounts include tax/fees and must sum to the
   expense total at its currency precision. The rows share the expense mutation

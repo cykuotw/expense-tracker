@@ -10,7 +10,11 @@ const initialItems: ConfirmedExpenseItem[] = [
     { id: "two", description: "Toast", quantity: "", unit: "", unitPrice: "", lineTotal: "4.00" },
 ];
 
-function Harness({ collapseItems = false, validationMessage }: { collapseItems?: boolean; validationMessage?: string }) {
+function Harness({ collapseItems = false, validationMessage, editUnavailableMessage }: {
+    collapseItems?: boolean;
+    validationMessage?: string;
+    editUnavailableMessage?: string;
+}) {
     const [items, setItems] = useState(initialItems);
     const [subtotal, setSubtotal] = useState("9.00");
     return <ConfirmedReceiptDetails
@@ -18,6 +22,8 @@ function Harness({ collapseItems = false, validationMessage }: { collapseItems?:
         subtotal={subtotal} onSubtotalChange={setSubtotal} currency="CAD" amountDigits={2}
         tax="" onTaxChange={() => {}}
         tip="" onTipChange={() => {}}
+        amountAdjustments={<button type="button">Add adjustment</button>}
+        editUnavailableMessage={editUnavailableMessage}
         items={items} onItemsChange={setItems} compactItems collapseItems={collapseItems} validationMessage={validationMessage}
     />;
 }
@@ -25,6 +31,22 @@ function Harness({ collapseItems = false, validationMessage }: { collapseItems?:
 afterEach(cleanup);
 
 describe("Create Expense receipt items", () => {
+    it("disables receipt editors while the group currency is unavailable", () => {
+        const view = render(<Harness />);
+        fireEvent.click(screen.getByRole("button", { name: "Item 1: Coffee, 5.00" }));
+        const subtotal = screen.getByLabelText("Subtotal (optional)");
+        const tax = screen.getByLabelText("Tax");
+        const tip = screen.getByLabelText("Tip");
+        const lineTotal = screen.getByLabelText("Line total");
+        const adjustment = screen.getByRole("button", { name: "Add adjustment" });
+        view.rerender(<Harness editUnavailableMessage="Loading group currency…" />);
+        expect(screen.getByRole("status")).toHaveTextContent("Loading group currency…");
+        for (const control of [subtotal, tax, tip, lineTotal, adjustment]) expect(control).toBeDisabled();
+        view.rerender(<Harness />);
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
+        for (const control of [subtotal, tax, tip, lineTotal, adjustment]) expect(control).toBeEnabled();
+    });
+
     it("starts with compact item summaries and opens one item at a time", () => {
         render(<Harness />);
 

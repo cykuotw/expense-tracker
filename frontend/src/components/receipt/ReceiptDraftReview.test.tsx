@@ -83,6 +83,7 @@ describe("ReceiptDraftReview", () => {
         vi.clearAllMocks();
         useCreateExpenseMock.mockReturnValue({
             selectedGroupId: "group-1",
+            groupMembersLoadStatus: "ready",
             currency: "CAD",
             amountDigits: 2,
             occurredOn: "2026-09-28",
@@ -98,6 +99,28 @@ describe("ReceiptDraftReview", () => {
 
     afterEach(cleanup);
 
+    it("waits for the selected group's currency before confirming the review", () => {
+        useCreateExpenseMock.mockReturnValue({ ...useCreateExpenseMock(), groupMembersLoadStatus: "loading" });
+        renderReview(false);
+        fireEvent.click(screen.getByRole("button", { name: "Loading group currency…" }));
+        expect(applyReviewedReceipt).not.toHaveBeenCalled();
+    });
+
+    it("hides the out-of-pocket preview while a corrected discount fails reconciliation", () => {
+        useCreateExpenseMock.mockReturnValue({ ...useCreateExpenseMock(), ocrDraft: {
+            ...draft, subtotal: provider("8.00"), tax: provider("2.00"), total: provider("10.00"),
+            loyaltyRedemption: provider("3.00"), receiptDiscount: provider("2.00"), receiptDiscountStage: "subtotal",
+        } });
+        renderReview(false);
+        expect(screen.getByText("Out of pocket: 7.00 CAD")).toBeVisible();
+        fireEvent.change(screen.getByLabelText("Receipt discount", { exact: true }), { target: { value: "1.00" } });
+        expect(screen.queryByText("Out of pocket: 7.00 CAD")).not.toBeInTheDocument();
+        expect(screen.getByText(/Check the item amounts in Breakdown/)).toBeVisible();
+        expect(screen.getByRole("button", { name: "Use reviewed values" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("Receipt discount", { exact: true }), { target: { value: "2.00" } });
+        expect(screen.getByText("Out of pocket: 7.00 CAD")).toBeVisible();
+    });
+
     it("reviews a partial redemption against the printed Canadian Tire total", () => {
         useCreateExpenseMock.mockReturnValue({ ...useCreateExpenseMock(), verifiedScanNote: "Fully redeemed", ocrDraft: {
             ...draft, items: [], subtotal: provider("24.48"), tax: provider("3.18"),
@@ -112,6 +135,7 @@ describe("ReceiptDraftReview", () => {
         expect(screen.getByRole("button", { name: "Use reviewed values" })).toBeDisabled();
         fireEvent.click(screen.getByRole("button", { name: "Remove redemption" }));
         expect(screen.getByLabelText(/^Total/)).toHaveValue(27.66);
+        fireEvent.click(screen.getByText("Add adjustment", { exact: true }));
         fireEvent.click(screen.getByRole("button", { name: "Add loyalty redemption" }));
         fireEvent.click(screen.getByRole("button", { name: "Redeem full total" }));
         fireEvent.click(screen.getByRole("button", { name: "Use reviewed values" }));

@@ -1,9 +1,11 @@
+import type { ReceiptAdjustments } from "../types/ocr";
 import {
     FormEvent,
     ReactNode,
     useCallback,
     useEffect,
     useMemo,
+    useReducer,
     useRef,
     useState,
 } from "react";
@@ -44,10 +46,11 @@ import {
 import { legacyCurrencySettings } from "../lib/currencySettings";
 import ArchivedGroupMessage from "../components/group/ArchivedGroupMessage";
 import { requestReceiptDraftWithRetention, ReceiptOCRError } from "../lib/receiptOcr";
-import { printedReceiptTotal, validateReceiptExpense } from "../lib/receiptDraft";
+import { hasReceiptAdjustments, printedReceiptTotal, validateReceiptExpense } from "../lib/receiptDraft";
+import { createReceiptAmountsReducer, deriveCreateReceiptAmounts, emptyCreateReceiptAmounts } from "../lib/createReceiptAmounts";
 import type { PreparedReceipt } from "../lib/receiptEditor";
 import type { AccountSettingsData } from "../types/account";
-import type { ConfirmedExpenseItem, OCRDraft, OCRScanUsage, ReviewedReceiptDraft } from "../types/ocr";
+import type { OCRDraft, OCRScanUsage, ReviewedReceiptDraft } from "../types/ocr";
 
 import { calculateCategoryBreakdown, categoryBreakdownPayload } from "../lib/categoryBreakdown";
 
@@ -87,21 +90,17 @@ export const CreateExpenseProvider = ({
     const [selectedExpenseTypeId, setSelectedExpenseTypeId] = useState("");
     const [groupArchived, setGroupArchived] = useState(false);
     const [categoryBreakdown, setCategoryBreakdown] = useState<ExpenseCategoryAmount[]>([]);
-    const [loyaltyRedemption, setLoyaltyRedemption] = useState<string>();
-    const [totalInput, setTotalInput] = useState("");
+    const [receiptAmounts, dispatchReceiptAmounts] = useReducer(createReceiptAmountsReducer, emptyCreateReceiptAmounts);
+    const { adjustments: receiptAdjustments, subtotal: subtotalInput, tax: taxInput, tip: tipInput, items, currency } = receiptAmounts;
+    const { loyaltyRedemption } = receiptAdjustments;
+    const groupRequest = useRef(0);
     const [description, setDescription] = useState("");
     const [occurredOn, setOccurredOn] = useState(todayDateOnly);
-    const [currency, setCurrency] = useState("CAD");
-    const [currencies, setCurrencies] = useState<CurrencyMetadata[]>([]);
     const [enabledCurrencies, setEnabledCurrencies] = useState<CurrencyMetadata[]>([]);
     const [payer, setPayer] = useState("");
     const [allocation, setAllocation] =
         useState<ExpenseAllocation>(EMPTY_ALLOCATION);
     const [merchant, setMerchant] = useState("");
-    const [subtotalInput, setSubtotalInput] = useState("");
-    const [taxInput, setTaxInput] = useState("");
-    const [tipInput, setTipInput] = useState("");
-    const [items, setItems] = useState<ConfirmedExpenseItem[]>([]);
     const [receiptOCREnabled, setReceiptOCREnabled] = useState<boolean | null>(null);
     const [receiptRetentionAvailable, setReceiptRetentionAvailable] = useState(false);
     const [keepReceiptPreference, setKeepReceipt] = useState(true);
@@ -119,7 +118,6 @@ export const CreateExpenseProvider = ({
     const [ocrUsage, setOCRUsage] = useState<OCRScanUsage | null>(null);
     const [ocrError, setOCRError] = useState<string | null>(null);
     const ocrAbortRef = useRef<AbortController | null>(null);
-    const previousGroupRef = useRef(selectedGroupId);
 
     const [groupList, setGroupList] = useState<GroupListItem[]>([]);
     const [expenseTypes, setExpenseTypes] = useState<ExpenseTypeItem[]>([]);
@@ -130,7 +128,10 @@ export const CreateExpenseProvider = ({
     const [groupMembersReloadVersion, setGroupMembersReloadVersion] =
         useState(0);
 
-    const amountDigits = currencyAmountDigits(currencies, currency);
+    const amountDigits = groupMembersLoadStatus === "ready" ? currencyAmountDigits(enabledCurrencies, currency) : null;
+    const hasAdjustments = hasReceiptAdjustments(receiptAdjustments);
+    const { amountInput, usesAdjustmentBase, adjustmentsPending, paid: totalInput, subtotal: netSubtotal } =
+        deriveCreateReceiptAmounts(receiptAmounts, amountDigits);
     const allocationCalculation = useMemo(
         () =>
             calculateExpenseAllocation(
@@ -146,15 +147,16 @@ export const CreateExpenseProvider = ({
             ? null
             : decimalToUnits(totalInput, amountDigits);
     const receiptDetailsActive = Boolean(
-        loyaltyRedemption !== undefined || merchant.trim() || subtotalInput.trim() || taxInput.trim() ||
+        hasAdjustments || merchant.trim() || subtotalInput.trim() || taxInput.trim() ||
         tipInput.trim() || items.length > 0
     );
     const receiptValidation = validateReceiptExpense({
-        merchant, subtotal: subtotalInput, tax: taxInput, tip: tipInput,
-        loyaltyRedemption, total: printedReceiptTotal(totalInput, loyaltyRedemption, amountDigits), items,
+        merchant, subtotal: netSubtotal, tax: taxInput, tip: tipInput,
+        ...receiptAdjustments, total: printedReceiptTotal(totalInput, loyaltyRedemption, amountDigits), items,
     }, amountDigits);
     const dataOk =
         !groupArchived &&
+        !adjustmentsPending &&
         totalUnits !== null &&
         (totalUnits > 0n || (totalUnits === 0n && loyaltyRedemption !== undefined)) &&
         description.length > 0 &&
@@ -181,6 +183,18 @@ export const CreateExpenseProvider = ({
         setOCRUsage(null);
         setOCRError(null);
     }, []);
+
+    const changeGroup = (value: string | null) => {
+        if (selectedGroupId === value) return;
+        const request = ++groupRequest.current;
+        dispatchReceiptAmounts({ type: "group", request, amount: usesAdjustmentBase && !receiptValidation.valid ? "" : totalInput });
+        setEnabledCurrencies([]);
+        clearReceiptWorkflow();
+        setMerchant("");
+        setConfirmedScan(undefined);
+        setGroupMembersLoadStatus(value ? "loading" : "idle");
+        setSelectedGroupId(value);
+    };
 
     const startReceiptOCR = useCallback(async (receipt: PreparedReceipt, note?: string) => {
         if (!userID || receiptOCREnabled !== true) {
@@ -230,14 +244,9 @@ export const CreateExpenseProvider = ({
         setMerchant(draft.merchant);
         setDescription((current) => current.trim() ? current : draft.merchant);
         setOccurredOn(draft.date);
-        setLoyaltyRedemption(draft.loyaltyRedemption);
-        setSubtotalInput(draft.subtotal);
-        setTaxInput(draft.tax);
-        setTipInput(draft.tip);
-        setTotalInput(draft.total);
-        setItems(draft.items);
+        dispatchReceiptAmounts({ type: "ocr", receipt: draft, digits: amountDigits });
         clearReceiptWorkflow();
-    }, [clearReceiptWorkflow, categoryBreakdown.length, expenseTypes, draftScan]);
+    }, [clearReceiptWorkflow, categoryBreakdown.length, expenseTypes, draftScan, amountDigits]);
 
     const handleCreateExpense = async (event: FormEvent) => {
         event.preventDefault();
@@ -267,7 +276,7 @@ export const CreateExpenseProvider = ({
                 categoryBreakdown: categoryBreakdownPayload(categoryBreakdown, amountDigits),
                 receiptScan: confirmedScan?.scan,
                 total: normalizedTotal,
-                loyaltyRedemption,
+                ...receiptAdjustments,
                 currency,
                 allocation,
                 occurredOn,
@@ -350,19 +359,6 @@ export const CreateExpenseProvider = ({
     }, []);
 
     useEffect(() => {
-        if (previousGroupRef.current === selectedGroupId) return;
-        previousGroupRef.current = selectedGroupId;
-        clearReceiptWorkflow();
-        setMerchant("");
-        setConfirmedScan(undefined);
-        setLoyaltyRedemption(undefined);
-        setSubtotalInput("");
-        setTaxInput("");
-        setTipInput("");
-        setItems([]);
-    }, [clearReceiptWorkflow, selectedGroupId]);
-
-    useEffect(() => {
         setGroupMembersLoadStatus(selectedGroupId ? "loading" : "idle");
         if (!selectedGroupId) {
             setGroupMembers([]);
@@ -374,6 +370,7 @@ export const CreateExpenseProvider = ({
 
         const abortController = new AbortController();
         let active = true;
+        const request = groupRequest.current;
         const fetchOptions = async () => {
             try {
                 const query = selectedGroupId
@@ -403,7 +400,6 @@ export const CreateExpenseProvider = ({
                     options.currencies
                 );
                 const group = options.group;
-                if (active) setGroupArchived(group?.isActive === false);
                 const groupCurrencySettings = group
                     ? group.currencySettings ?? legacyCurrencySettings(group.currency)
                     : null;
@@ -429,11 +425,11 @@ export const CreateExpenseProvider = ({
                 ) {
                     throw new Error("group currency metadata is unavailable");
                 }
-                if (!active) return;
+                if (!active || groupRequest.current !== request) return;
 
+                setGroupArchived(group?.isActive === false);
                 setGroupList(groups);
                 setExpenseTypes(types);
-                setCurrencies(currencyOptions);
                 const generalId = types.find(
                     ({ name }) => name === "General"
                 )?.id;
@@ -454,18 +450,20 @@ export const CreateExpenseProvider = ({
                 );
                 const nextCurrencies = currencyOptions.filter(({ code }) => enabledCodes.has(code));
                 setEnabledCurrencies(nextCurrencies);
-                setCurrency(
-                    enabledCodes.has(groupCurrencySettings.settlementPreviewCurrency)
-                        ? groupCurrencySettings.settlementPreviewCurrency
-                        : nextCurrencies[0]?.code ?? ""
-                );
+                const defaultCurrency = enabledCodes.has(groupCurrencySettings.settlementPreviewCurrency)
+                    ? groupCurrencySettings.settlementPreviewCurrency
+                    : nextCurrencies[0]?.code ?? "";
+                dispatchReceiptAmounts({
+                    type: "groupReady", request, defaultCurrency,
+                    enabledCurrencies: nextCurrencies.map(({ code }) => code),
+                });
                 setPayer(group.currentUserId);
                 setAllocation({
                     mode: "equal",
                     participants: members.map(({ userId }) => ({ userId })),
                 });
             } catch {
-                if (active && selectedGroupId) {
+                if (active && groupRequest.current === request && selectedGroupId) {
                     setGroupMembersLoadStatus("error");
                 }
             }
@@ -483,22 +481,28 @@ export const CreateExpenseProvider = ({
             value={{
                 groupId,
                 selectedGroupId,
-                setSelectedGroupId,
+                setSelectedGroupId: changeGroup,
                 selectedExpenseTypeId,
                 setSelectedExpenseTypeId,
                 categoryBreakdown,
                 setCategoryBreakdown,
-                loyaltyRedemption,
+                ...receiptAdjustments,
+                changeReceiptAdjustments: (value: ReceiptAdjustments) => dispatchReceiptAmounts({ type: "adjustments", value, digits: amountDigits }),
+                adjustmentsPending,
+                discountClassificationBlocked: receiptAmounts.discountClassificationBlocked,
+                usesAdjustmentBase,
+                amountInput,
+                amountNeedsCurrencyConfirmation: receiptAmounts.requiresCurrencyReentry,
+                setAmountInput: value => dispatchReceiptAmounts({ type: "amount", value }),
                 total: totalInput,
                 totalInput,
-                setTotalInput,
                 description,
                 setDescription,
                 occurredOn,
                 setOccurredOn,
                 currency,
                 currencies: enabledCurrencies,
-                setCurrency,
+                setCurrency: value => dispatchReceiptAmounts({ type: "currency", value }),
                 amountDigits,
                 payer,
                 setPayer,
@@ -510,13 +514,13 @@ export const CreateExpenseProvider = ({
                 merchant,
                 setMerchant,
                 subtotalInput,
-                setSubtotalInput,
+                setSubtotalInput: value => dispatchReceiptAmounts({ type: "subtotal", value }),
                 taxInput,
-                setTaxInput,
+                setTaxInput: value => dispatchReceiptAmounts({ type: "tax", value }),
                 tipInput,
-                setTipInput,
+                setTipInput: value => dispatchReceiptAmounts({ type: "tip", value }),
                 items,
-                setItems,
+                setItems: value => dispatchReceiptAmounts({ type: "items", value }),
                 receiptDetailsActive,
                 receiptOCREnabled,
                 receiptRetentionAvailable,

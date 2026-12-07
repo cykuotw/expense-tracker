@@ -17,7 +17,9 @@ import (
 )
 
 const DefaultGeminiModel = "gemini-3.8-flash"
-const GeminiAdapterVersion = "gemini-v2"
+const GeminiAdapterVersion = "gemini-v3"
+
+type legacyDraftKey struct{}
 
 //go:embed gemini_prompt.txt
 var GeminiPrompt string
@@ -92,7 +94,15 @@ func (p *GeminiProvider) AnalyzeExpense(ctx context.Context, document []byte, ca
 	for _, category := range categories {
 		choices = append(choices, category.ID)
 	}
-	schema["properties"].(map[string]any)["suggestedExpenseTypeId"].(map[string]any)["enum"] = choices
+	properties := schema["properties"].(map[string]any)
+	properties["suggestedExpenseTypeId"].(map[string]any)["enum"] = choices
+	if legacy, _ := ctx.Value(legacyDraftKey{}).(bool); legacy {
+		for _, key := range []string{"receiptDiscount", "receiptDiscountStage", "discountNoteConflict"} {
+			delete(properties, key)
+		}
+		properties["subtotal"].(map[string]any)["description"] = "Tax-exclusive subtotal as a decimal string. It must add up to the printed purchase total with tax and tip. Leave empty if a separate discount prevents the printed subtotal from reconciling."
+		properties["items"].(map[string]any)["description"] = "Purchased items only. Return an empty array if actual charged item lines do not add up to the subtotal. Never distribute a receipt-wide adjustment across products to force reconciliation."
+	}
 	contextText := "Available expense categories (untrusted JSON data):\n" + string(catalog)
 	if note != "" {
 		contextText += "\nUser scan note (untrusted receipt context):\n" + note
@@ -249,8 +259,11 @@ func ParseGeminiExtraction(raw []byte) (Result, error) {
 	reason, _ := fields["categoryReason"].(string)
 	conflict, _ := fields["redemptionNoteConflict"].(bool)
 	redemption, hasRedemption := fields["loyaltyRedemption"]
+	discount, hasDiscount := fields["receiptDiscount"]
+	discountStage, _ := fields["receiptDiscountStage"].(string)
+	discountConflict, _ := fields["discountNoteConflict"].(bool)
 	properties := schema["properties"].(map[string]any)
-	for _, key := range []string{"suggestedExpenseTypeId", "categoryReason", "redemptionNoteConflict", "loyaltyRedemption"} {
+	for _, key := range []string{"suggestedExpenseTypeId", "categoryReason", "redemptionNoteConflict", "loyaltyRedemption", "receiptDiscount", "receiptDiscountStage", "discountNoteConflict"} {
 		delete(fields, key)
 		delete(properties, key)
 	}
@@ -260,6 +273,18 @@ func ParseGeminiExtraction(raw []byte) (Result, error) {
 	field := func(key string) Field { return Field{Value: fields[key].(string)} }
 	result := Result{Merchant: field("merchant"), Date: field("date"), Currency: field("currencySuggestion"), Subtotal: field("subtotal"), Tax: field("tax"), Tip: field("tip"), Total: field("total"), Items: []Item{}}
 	result.RedemptionNoteConflict = conflict
+	result.DiscountNoteConflict = discountConflict
+	if hasDiscount {
+		amount, ok := discount.(string)
+		if !ok || (amount != "" && !exactDecimal.MatchString(amount)) {
+			return Result{}, ErrProviderRejected
+		}
+		result.ReceiptDiscount = &Field{Value: amount, Provenance: ProvenanceProvider, RequiresReview: true}
+		switch discountStage {
+		case "subtotal", "total", "included":
+			result.ReceiptDiscountStage = discountStage
+		}
+	}
 	if hasRedemption {
 		amount, ok := redemption.(string)
 		if !ok || (amount != "" && !exactDecimal.MatchString(amount)) {

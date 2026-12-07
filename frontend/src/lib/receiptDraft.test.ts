@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateReceiptExpense } from "./receiptDraft";
+import { reviseReceiptAdjustments, validateReceiptExpense } from "./receiptDraft";
+import type { ReceiptAdjustments } from "../types/ocr";
 
 const item = (overrides = {}) => ({
     id: "item-1",
@@ -12,6 +13,19 @@ const item = (overrides = {}) => ({
 });
 
 describe("validateReceiptExpense", () => {
+    it.each([
+        ["subtotal", "28.00", "30.00"],
+        ["total", "30.00", "30.00"],
+        ["included", "28.00", "28.00"],
+    ] as const)("counts the %s discount at its recorded stage only", (receiptDiscountStage, subtotal, lineTotal) => {
+        const values = {
+            merchant: "Market", subtotal, tax: "2.00", tip: "", total: "30.00",
+            receiptDiscount: "2.00", receiptDiscountStage, loyaltyRedemption: "10.00", items: [item({ lineTotal })],
+        };
+        expect(validateReceiptExpense(values, 2)).toMatchObject({ valid: true, subTotal: subtotal });
+        expect(validateReceiptExpense({ ...values, items: [], subtotal: "" }, 2)).toMatchObject({ valid: true, subTotal: subtotal });
+        expect(validateReceiptExpense({ ...values, receiptDiscountStage: undefined }, 2).valid).toBe(false);
+    });
     it.each(["10.00", "27.66"])("derives empty receipt amounts for a %s redemption", loyaltyRedemption => {
         const receipt = { merchant: "", subtotal: "", tax: "", tip: "", total: "27.66", items: [] };
         expect(validateReceiptExpense({ ...receipt, loyaltyRedemption }, 2)).toMatchObject({
@@ -102,4 +116,27 @@ describe("validateReceiptExpense", () => {
             items: [],
         }, 2)).toEqual({ valid: true, message: null, items: [] });
     });
+});
+
+it("updates or clears a confirmed adjustment using currency minor units", () => {
+    const current: ReceiptAdjustments = { receiptDiscount: "2.00", receiptDiscountStage: "subtotal", loyaltyRedemption: "10.00" };
+    expect(reviseReceiptAdjustments("20.00", "28.00", current, {}, 2)).toEqual({ total: "32.00", subtotal: "30.00" });
+    expect(reviseReceiptAdjustments("20.00", "28.00", current, { ...current, loyaltyRedemption: "30.00" }, 2))
+        .toEqual({ total: "0.00", subtotal: "28.00" });
+    expect(reviseReceiptAdjustments("20.00", "28.00", current, { ...current, loyaltyRedemption: "30.01" }, 2)).toBeNull();
+    expect(reviseReceiptAdjustments("100", "", {}, { receiptDiscount: "20", receiptDiscountStage: "total" }, 0))
+        .toEqual({ total: "80", subtotal: "" });
+    expect(reviseReceiptAdjustments("1.234", "", {}, { loyaltyRedemption: "0.004" }, 3))
+        .toEqual({ total: "1.230", subtotal: "" });
+});
+
+it.each(["subtotal", "total"] as const)("keeps the paid amount when a %s discount is reclassified", (stage) => {
+    const applied: ReceiptAdjustments = { receiptDiscount: "2.00", receiptDiscountStage: stage, loyaltyRedemption: "10.00" };
+    const included: ReceiptAdjustments = { ...applied, receiptDiscountStage: "included" };
+    const subtotal = stage === "subtotal" ? "28.00" : "30.00";
+    expect(reviseReceiptAdjustments("18.00", subtotal, applied, included, 2)).toEqual({ total: "18.00", subtotal: "28.00" });
+    expect(reviseReceiptAdjustments("18.00", "28.00", included, applied, 2)).toEqual({ total: "18.00", subtotal });
+    expect(reviseReceiptAdjustments("18.00", "28.00", included, { ...applied, receiptDiscount: "3.00" }, 2)?.total).toBe("17.00");
+    expect(reviseReceiptAdjustments("18.00", subtotal, applied, { ...included, loyaltyRedemption: "28.00" }, 2)?.total).toBe("0.00");
+    expect(reviseReceiptAdjustments("18", subtotal, { ...applied, receiptDiscount: "2.50" }, included, 0)).toBeNull();
 });

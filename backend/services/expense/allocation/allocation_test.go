@@ -137,3 +137,29 @@ func TestLoyaltyRedemptionValidatesNetSpendingAndSplitShares(t *testing.T) {
 		require.True(t, shares[0].Share.Add(shares[1].Share).Equal(expense.Total))
 	}
 }
+
+func TestReceiptDiscountReconcilesItemsAndNetSpending(t *testing.T) {
+	for _, test := range []struct {
+		stage          types.ReceiptDiscountStage
+		subtotal, item string
+	}{
+		{types.ReceiptDiscountSubtotal, "28", "30"},
+		{types.ReceiptDiscountTotal, "30", "30"},
+		{types.ReceiptDiscountIncluded, "28", "28"},
+	} {
+		t.Run(string(test.stage), func(t *testing.T) {
+			expense := types.Expense{
+				SubTotal: decimal.RequireFromString(test.subtotal), TaxFeeTip: decimal.NewFromInt(2),
+				ReceiptDiscount: new(decimal.NewFromInt(2)), ReceiptDiscountStage: test.stage,
+				LoyaltyRedemption: new(decimal.NewFromInt(10)), Total: decimal.NewFromInt(20), AllocationMode: types.ExpenseAllocationEqual,
+			}
+			items := []types.Item{{Description: "Shopping", LineTotal: decimal.RequireFromString(test.item)}}
+			require.NoError(t, allocation.ValidateMoney(expense, items, 2))
+			shares, err := allocation.DeriveLedgers(expense, []types.ExpenseAllocation{{UserID: uuid.New()}, {UserID: uuid.New()}}, 2)
+			require.NoError(t, err)
+			require.True(t, shares[0].Share.Add(shares[1].Share).Equal(expense.Total))
+			expense.Total = expense.Total.Sub(*expense.ReceiptDiscount)
+			require.ErrorIs(t, allocation.ValidateMoney(expense, items, 2), types.ErrInvalidMoney)
+		})
+	}
+}

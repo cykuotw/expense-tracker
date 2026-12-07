@@ -101,6 +101,18 @@ describe("ExpenseDetail", () => {
     });
 
     it.each([
+        { loyaltyRedemption: "2.00" },
+        { receiptDiscount: "2.00", receiptDiscountStage: "included" },
+    ])("preserves subtotal and tax in a saved adjustment breakdown %o", async adjustments => {
+        const expense = { ...baseExpense, ...adjustments, subTotal: "8.00", taxFeeTip: "2.00" };
+        apiFetchMock.mockImplementation((path: string) => Promise.resolve(jsonResponse(path === "/currencies" ? currencyMetadata : expense)));
+        renderExpenseDetail();
+        const summary = await screen.findByRole("region", { name: "Out of pocket" });
+        expect(within(summary).getByText("Subtotal").nextElementSibling).toHaveTextContent("8.00 CAD");
+        expect(within(summary).getByText("Tax, fees & tip").nextElementSibling).toHaveTextContent("2.00 CAD");
+    });
+
+    it.each([
         ["0.000000001", "US$0.000000001"],
         ["0", "US$0"],
         [undefined, "Estimate unavailable"],

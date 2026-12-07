@@ -165,7 +165,11 @@ func (h *DraftHandler) Handle(ctx context.Context, request events.APIGatewayV2HT
 	}
 
 	providerStarted := time.Now()
+	supportsDiscounts := request.QueryStringParameters["draftVersion"] == "2"
 	providerContext, cancelProvider := context.WithTimeout(withUsageIdentity(ctx, claims.Subject, claims.ID), h.providerTimeout)
+	if !supportsDiscounts {
+		providerContext = context.WithValue(providerContext, legacyDraftKey{}, true)
+	}
 	observation.ProviderInvoked = true
 	extraction, providerErr := h.provider.AnalyzeExpense(providerContext, processed.Bytes, upload.Categories, upload.Note)
 	cancelProvider()
@@ -183,6 +187,21 @@ func (h *DraftHandler) Handle(ctx context.Context, request events.APIGatewayV2HT
 		return h.retryableError("receipt scanning is temporarily unavailable; you can retry or enter the expense manually", origin), nil
 	}
 
+	if !supportsDiscounts {
+		// Preserve a usable purchase total if a provider returns a discount despite the legacy schema.
+		if extraction.ReceiptDiscount != nil {
+			switch extraction.ReceiptDiscountStage {
+			case "subtotal":
+				extraction.Items = nil
+			case "total", "":
+				extraction.Subtotal = Field{}
+				extraction.Items = nil
+			}
+		}
+		extraction.ReceiptDiscount = nil
+		extraction.ReceiptDiscountStage = ""
+		extraction.DiscountNoteConflict = false
+	}
 	validateCategorySuggestion(&extraction, upload.Categories)
 	responsePayload := DraftResponse{
 		Scan:      types.ConfirmedReceiptScan{RequestID: claims.ID, Note: upload.Note, Proof: scanProof(h.secret, claims.Subject, claims.ID, upload.Note)},

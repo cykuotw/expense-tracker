@@ -67,6 +67,10 @@ export function parseOCRDraft(value: unknown): OCRDraft {
             typeof value.categoryReason === "string" && value.categoryReason.trim() && new TextEncoder().encode(value.categoryReason).length <= 500
             ? { suggestedExpenseTypeId: value.suggestedExpenseTypeId, categoryReason: value.categoryReason.trim() } : {}),
         ...(value.redemptionNoteConflict === true ? { redemptionNoteConflict: true } : {}),
+        ...(value.discountNoteConflict === true ? { discountNoteConflict: true } : {}),
+        ...(value.receiptDiscount === undefined ? {} : { receiptDiscount: parseField(value.receiptDiscount) }),
+        ...(value.receiptDiscountStage === "subtotal" || value.receiptDiscountStage === "total" || value.receiptDiscountStage === "included"
+            ? { receiptDiscountStage: value.receiptDiscountStage } : {}),
         ...(value.loyaltyRedemption === undefined ? {} : { loyaltyRedemption: parseField(value.loyaltyRedemption) }),
         merchant: parseField(value.merchant),
         date: parseField(value.date),
@@ -219,7 +223,7 @@ export async function requestReceiptDraftWithRetention(
         body.append("categories", validCategories ? encodedCategories : "[]");
         const submittedNote = normalizeScanNote(note);
         if (submittedNote) body.append("note", submittedNote);
-        const response = await fetch(`${API_URL}/ocr/drafts`, {
+        const response = await fetch(`${API_URL}/ocr/drafts?draftVersion=2`, {
             method: "POST",
             credentials: "omit",
             signal: controller.signal,
@@ -290,6 +294,8 @@ const editableField = (field: OCRField): EditableOCRField => ({ ...field, edited
 export function editableOCRDraft(draft: OCRDraft): EditableOCRDraft {
     return {
         loyaltyRedemption: draft.loyaltyRedemption?.value,
+        receiptDiscount: draft.receiptDiscount?.value,
+        receiptDiscountStage: draft.receiptDiscountStage,
         merchant: editableField(draft.merchant),
         date: editableField(draft.date),
         currencySuggestion: editableField(draft.currencySuggestion),

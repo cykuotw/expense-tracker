@@ -17,7 +17,8 @@ import DesktopBackLink from "../components/DesktopBackLink";
 import { CurrencyPicker } from "../components/group/CurrencyPicker";
 import { usePWAUpdateBlocker } from "../hooks/usePWAUpdateBlocker";
 import { ConfirmedReceiptDetails } from "../components/expense/ConfirmedReceiptDetails";
-import { printedReceiptTotal } from "../lib/receiptDraft";
+import { hasReceiptAdjustments } from "../lib/receiptDraft";
+import { ExpenseReceiptAdjustments } from "../components/receipt/ReceiptAdjustments";
 import ExpenseReceiptAttachment from "../components/receipt/ExpenseReceiptAttachment";
 
 const EditExpenseContent = () => {
@@ -29,6 +30,10 @@ const EditExpenseContent = () => {
         amountDigits,
         currencies,
         setFormData,
+        pendingReceiptAdjustments,
+        setPendingReceiptAdjustments,
+        receiptAdjustmentPreview,
+        applyReceiptAdjustments,
         groupList,
         expenseTypes,
         groupMembers,
@@ -45,6 +50,7 @@ const EditExpenseContent = () => {
         handleFormDataChange,
         markMainFormVisited,
     } = useEditExpense();
+    const editingAdjustments = pendingReceiptAdjustments !== null;
 
     const { id: expenseId = "" } = useParams();
     useEffect(() => {
@@ -61,7 +67,7 @@ const EditExpenseContent = () => {
                         <ExpenseSubmitButton
                             form="edit-expense-form"
                             className="ui-button ui-button-primary min-h-12 min-w-12 px-3"
-                            disabled={!dataOk || !hasChanges}
+                            disabled={editingAdjustments || !dataOk || !hasChanges}
                             iconOnly
                             idleLabel="Save changes"
                             saving={indicatorShow}
@@ -90,7 +96,7 @@ const EditExpenseContent = () => {
                             error={submissionError}
                             errorTitle="We couldn't save your changes"
                             idPrefix="edit-expense"
-                            retryDisabled={!dataOk || !hasChanges}
+                            retryDisabled={editingAdjustments || !dataOk || !hasChanges}
                             saving={indicatorShow}
                             savingLabel="Saving changes"
                         />
@@ -155,9 +161,8 @@ const EditExpenseContent = () => {
                             </div>
                             <div data-form-field className="col-span-2 sm:col-span-1">
                                 <label htmlFor="expense-total" className="text-xs font-semibold uppercase tracking-[0.2em] text-foreground/60">
-                                    {formData.loyaltyRedemption === undefined ? "Amount" : "Out of pocket"}
+                                    {hasReceiptAdjustments(formData) ? "Out of pocket" : "Amount"}
                                 </label>
-                                {formData.loyaltyRedemption !== undefined && <p>Printed total {printedReceiptTotal(formData.total, formData.loyaltyRedemption, amountDigits)} · Loyalty redemption {formData.loyaltyRedemption}</p>}
                                 <div className="mt-2 flex items-center gap-2">
                                     <label className="expense-form-input-shell flex w-full items-center rounded-2xl border border-border bg-background px-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition hover:border-primary/60 focus-within:border-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary">
                                         <input
@@ -177,6 +182,19 @@ const EditExpenseContent = () => {
                                     <AmountCalculator amount={formData.total} amountDigits={amountDigits} currency={formData.currency}
                                         onApply={(total) => setFormData((current) => ({ ...current, total }))} />
                                 </div>
+                                <ExpenseReceiptAdjustments
+                                    pending={pendingReceiptAdjustments}
+                                    preview={receiptAdjustmentPreview}
+                                    onPendingChange={setPendingReceiptAdjustments}
+                                    adjustments={{
+                                        loyaltyRedemption: formData.loyaltyRedemption,
+                                        receiptDiscount: formData.receiptDiscount,
+                                        receiptDiscountStage: formData.receiptDiscountStage,
+                                    }}
+                                    total={formData.total} subtotal={formData.receiptDetails?.subtotal ?? ""}
+                                    tax={formData.receiptDetails?.tax ?? ""} tip={formData.receiptDetails?.tip} digits={amountDigits} currency={formData.currency}
+                                    onApply={applyReceiptAdjustments}
+                                />
                             </div>
                         </div>
 
@@ -250,7 +268,7 @@ const EditExpenseContent = () => {
                         <div className="mt-5 hidden flex-col gap-3 md:flex md:flex-row md:items-center md:justify-between">
                             <ExpenseSubmitButton
                                 className="ui-button ui-button-primary w-full sm:w-auto"
-                                disabled={!dataOk || !hasChanges}
+                                disabled={editingAdjustments || !dataOk || !hasChanges}
                                 idleLabel="Save changes"
                                 saving={indicatorShow}
                                 savingLabel="Saving…"
@@ -264,8 +282,9 @@ const EditExpenseContent = () => {
 };
 
 const EditExpense = () => {
+    const { id } = useParams();
     return (
-        <EditExpenseProvider>
+        <EditExpenseProvider key={id}>
             <Routes>
                 <Route index element={<EditExpenseContent />} />
                 <Route path="split" element={<EditExpenseSplit />} />
@@ -280,6 +299,7 @@ const EditExpenseSplit = () => {
         formData,
         groupMembers,
         mainFormVisited,
+        pendingReceiptAdjustments,
         setFormData,
     } = useEditExpense();
     const { id: expenseId = "" } = useParams();
@@ -297,6 +317,7 @@ const EditExpenseSplit = () => {
             }
             returnTo={returnTo}
             allowZero={formData.loyaltyRedemption !== undefined}
+            pendingReceiptAdjustments={pendingReceiptAdjustments !== null}
             total={formData.total}
         />
     );

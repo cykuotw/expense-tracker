@@ -249,6 +249,31 @@
         "dataLossRisk": true,
         "notes": "Older writers ignore the new columns. Reversal discards saved scan associations and notes."
       }
+    },
+    {
+      "version": 46,
+      "name": "add_receipt_discount",
+      "categories": [
+        "additive",
+        "constraint_tightening",
+        "drop"
+      ],
+      "deployment": "online",
+      "backfill": {
+        "mode": "none",
+        "resumable": false,
+        "notes": "Existing expenses have no separate receipt discount."
+      },
+      "locking": {
+        "risk": "low",
+        "notes": "Adding columns and replacing the adjustment check with NOT VALID constraints takes a brief lock without scanning existing rows."
+      },
+      "rollback": {
+        "application": "follow_up_required",
+        "schema": "manual_only",
+        "dataLossRisk": true,
+        "notes": "Older clients and Workers cannot edit new discount arithmetic. Reversal is blocked while expenses retain discounts."
+      }
     }
   ]
 }

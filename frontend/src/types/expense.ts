@@ -1,3 +1,4 @@
+import type { ReceiptAdjustments } from "./ocr";
 import { ItemCreateData, ItemData } from "./item";
 import { LedgerData } from "./ledger";
 import { GroupInfo, GroupListItem } from "./group";
@@ -29,9 +30,8 @@ export interface ExpenseData {
     expenseCategory: string;
 }
 
-export interface ExpenseDetailData {
+export interface ExpenseDetailData extends ReceiptAdjustments {
     receiptScan?: { note?: string; estimatedCostUsd?: string };
-    loyaltyRedemption?: string;
     providerName?: string;
     categoryBreakdown?: ExpenseCategoryAmount[];
 	groupIsActive?: boolean;
@@ -69,9 +69,8 @@ export interface ConfirmedReceiptScan {
     proof: string;
 }
 
-export interface ExpenseCreateData {
+export interface ExpenseCreateData extends ReceiptAdjustments {
     receiptScan?: ConfirmedReceiptScan;
-    loyaltyRedemption?: string;
     categoryBreakdown?: ExpenseCategoryAmount[];
     description: string;
     groupId: string;
@@ -92,7 +91,10 @@ export interface ExpenseCreateData {
     receipt?: { keep: boolean; token: string };
 }
 
-export type ExpenseUpdateData = Omit<ExpenseCreateData, "createByUserId" | "receipt" | "receiptScan">;
+export type ExpenseUpdateData = Omit<ExpenseCreateData, "createByUserId" | "receipt" | "receiptScan"> & {
+    clearReceiptDiscount?: boolean;
+    clearLoyaltyRedemption?: boolean;
+};
 
 export interface CreateExpenseOptionsData {
     groups: GroupListItem[];

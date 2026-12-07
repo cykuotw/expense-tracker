@@ -46,8 +46,9 @@ import {
 import { legacyCurrencySettings } from "../lib/currencySettings";
 import ArchivedGroupMessage from "../components/group/ArchivedGroupMessage";
 
-import { printedReceiptTotal, validateReceiptExpense } from "../lib/receiptDraft";
+import { hasReceiptAdjustments, printedReceiptTotal, reviseReceiptAdjustments, validateReceiptExpense } from "../lib/receiptDraft";
 import { calculateCategoryBreakdown, categoryBreakdownPayload } from "../lib/categoryBreakdown";
+import type { ReceiptAdjustments } from "../types/ocr";
 
 const EMPTY_FORM_DATA: expenseFormData = {
     groupId: "",
@@ -92,6 +93,7 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
     const [mainFormVisited, setMainFormVisited] = useState(false);
     const [formData, setFormData] =
         useState<expenseFormData>(EMPTY_FORM_DATA);
+    const [pendingReceiptAdjustments, setPendingReceiptAdjustments] = useState<ReceiptAdjustments | null>(null);
     const [receipt, setReceipt] = useState<ExpenseDetailData["receipt"]>(undefined);
     const [currencies, setCurrencies] = useState<CurrencyMetadata[]>([]);
     const [enabledCurrencies, setEnabledCurrencies] = useState<CurrencyMetadata[]>([]);
@@ -107,6 +109,8 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
     const [groupArchived, setGroupArchived] = useState(false);
 
     const amountDigits = currencyAmountDigits(currencies, formData.currency);
+    const receiptAdjustmentPreview = pendingReceiptAdjustments === null ? null
+        : reviseReceiptAdjustments(formData.total, formData.receiptDetails?.subtotal ?? "", formData, pendingReceiptAdjustments, amountDigits);
     const allocationCalculation = useMemo(
         () =>
             calculateExpenseAllocation(
@@ -126,7 +130,7 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
         amountDigits === null
             ? null
             : decimalToUnits(formData.total, amountDigits);
-    const receiptValidation = formData.receiptDetails ? validateReceiptExpense({ ...formData.receiptDetails, loyaltyRedemption: formData.loyaltyRedemption, total: printedReceiptTotal(formData.total, formData.loyaltyRedemption, amountDigits) }, amountDigits) : null;
+    const receiptValidation = formData.receiptDetails ? validateReceiptExpense({ ...formData.receiptDetails, loyaltyRedemption: formData.loyaltyRedemption, receiptDiscount: formData.receiptDiscount, receiptDiscountStage: formData.receiptDiscountStage, total: printedReceiptTotal(formData.total, formData.loyaltyRedemption, amountDigits) }, amountDigits) : null;
     const dataOk =
         !groupArchived &&
         (receiptValidation?.valid ?? true) &&
@@ -149,10 +153,23 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
         setMainFormVisited(true);
     }, []);
 
+    const applyReceiptAdjustments = () => {
+        if (pendingReceiptAdjustments === null || receiptAdjustmentPreview === null) return;
+        const { total, subtotal } = receiptAdjustmentPreview;
+        setFormData(current => ({
+            ...current, ...pendingReceiptAdjustments, total,
+            receiptDetails: current.receiptDetails || hasReceiptAdjustments(pendingReceiptAdjustments)
+                ? { ...(current.receiptDetails ?? { merchant: "", tax: "", tip: "", items: [] }), subtotal }
+                : undefined,
+        }));
+        setPendingReceiptAdjustments(null);
+    };
+
     const handleUpdateExpense = async (event: FormEvent) => {
         event.preventDefault();
         if (
             submissionInFlightRef.current ||
+            pendingReceiptAdjustments !== null ||
             !dataOk ||
             !hasChanges ||
             amountDigits === null ||
@@ -165,6 +182,10 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
         setSubmissionError(null);
         setIndicatorShow(true);
         try {
+            const original = originalExpense.current;
+            const redemptionChanged = formData.loyaltyRedemption !== original?.loyaltyRedemption;
+            const discountChanged = formData.receiptDiscount !== original?.receiptDiscount ||
+                formData.receiptDiscountStage !== original?.receiptDiscountStage;
             const payload: ExpenseUpdateData = {
                 description: formData.description,
                 occurredOn: formData.occurredOn,
@@ -172,7 +193,12 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
                 payByUserId: formData.payerUserId,
                 expTypeId: formData.categoryBreakdown?.[0]?.expenseTypeId ?? formData.expenseType,
                 categoryBreakdown: categoryBreakdownPayload(formData.categoryBreakdown ?? [], amountDigits),
-                loyaltyRedemption: formData.loyaltyRedemption,
+                ...(redemptionChanged ? formData.loyaltyRedemption === undefined
+                    ? { clearLoyaltyRedemption: true }
+                    : { loyaltyRedemption: formData.loyaltyRedemption } : {}),
+                ...(discountChanged ? formData.receiptDiscount === undefined
+                    ? { clearReceiptDiscount: true }
+                    : { receiptDiscount: formData.receiptDiscount, receiptDiscountStage: formData.receiptDiscountStage } : {}),
                 total: unitsToDecimal(totalUnits, amountDigits),
                 currency: formData.currency,
                 allocation: formData.allocation,
@@ -286,7 +312,7 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
                     groupId: data.groupId,
                     providerName: data.providerName,
                     invoiceUrl: data.invoiceUrl,
-                    ...(data.loyaltyRedemption !== undefined || data.items.length > 0 || (decimalToUnits(data.taxFeeTip || "0", currencyAmountDigits(currencyOptions, data.currency)!) ?? 0n) > 0n ? {
+                    ...(data.loyaltyRedemption !== undefined || data.receiptDiscount !== undefined || data.items.length > 0 || (decimalToUnits(data.taxFeeTip || "0", currencyAmountDigits(currencyOptions, data.currency)!) ?? 0n) > 0n ? {
                         receiptDetails: {
                             merchant: data.providerName ?? "", subtotal: data.subTotal, tax: data.taxFeeTip, tip: "",
                             items: data.items.map(item => ({ id: item.itemId, description: item.description ?? item.itemName,
@@ -299,6 +325,8 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
                     occurredOn: data.occurredOn,
                     total: data.total,
                     loyaltyRedemption: data.loyaltyRedemption,
+                    receiptDiscount: data.receiptDiscount,
+                    receiptDiscountStage: data.receiptDiscountStage,
                     currency: data.currency,
                     allocation: {
                         ...data.allocation,
@@ -364,6 +392,10 @@ export const EditExpenseProvider = ({ children }: { children: ReactNode }) => {
                 amountDigits,
                 currencies: enabledCurrencies,
                 setFormData,
+                pendingReceiptAdjustments,
+                setPendingReceiptAdjustments,
+                receiptAdjustmentPreview,
+                applyReceiptAdjustments,
                 groupList,
                 expenseTypes,
                 groupMembers,

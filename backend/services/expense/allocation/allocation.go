@@ -68,16 +68,39 @@ func ParsePayload(expenseID uuid.UUID, payload types.ExpenseAllocationPayload) (
 
 // ValidateMoney verifies expense totals and item precision for a currency.
 func ValidateMoney(expense types.Expense, items []types.Item, amountDigits int32) error {
-	if redemption := expense.LoyaltyRedemption; redemption != nil {
-		printed := expense.SubTotal.Add(expense.TaxFeeTip)
-		if expense.SubTotal.IsNegative() || expense.TaxFeeTip.IsNegative() ||
-			!printed.IsPositive() || !validMoney(printed, amountDigits) ||
-			redemption.IsNegative() || !validMoney(*redemption, amountDigits) ||
-			!printed.Sub(*redemption).Equal(expense.Total) {
+	printed := expense.SubTotal.Add(expense.TaxFeeTip)
+	itemsBeforeDiscount := expense.SubTotal
+	if discount := expense.ReceiptDiscount; discount != nil {
+		if !discount.IsPositive() || !validMoney(*discount, amountDigits) {
 			return types.ErrInvalidMoney
 		}
+		switch expense.ReceiptDiscountStage {
+		case types.ReceiptDiscountSubtotal:
+			itemsBeforeDiscount = itemsBeforeDiscount.Add(*discount)
+		case types.ReceiptDiscountTotal:
+			printed = printed.Sub(*discount)
+		case types.ReceiptDiscountIncluded:
+		default:
+			return types.ErrInvalidMoney
+		}
+	} else if expense.ReceiptDiscountStage != "" {
+		return types.ErrInvalidMoney
+	}
+	expected := printed
+	if redemption := expense.LoyaltyRedemption; redemption != nil {
+		if redemption.IsNegative() || !validMoney(*redemption, amountDigits) {
+			return types.ErrInvalidMoney
+		}
+		expected = printed.Sub(*redemption)
 	} else if expense.Total.IsZero() {
 		return types.ErrInvalidMoney
+	}
+	if expense.ReceiptDiscount != nil || expense.LoyaltyRedemption != nil {
+		if expense.SubTotal.IsNegative() || expense.TaxFeeTip.IsNegative() ||
+			!printed.IsPositive() || !validMoney(printed, amountDigits) ||
+			!validMoney(itemsBeforeDiscount, amountDigits) || !expected.Equal(expense.Total) {
+			return types.ErrInvalidMoney
+		}
 	}
 	if expense.Total.IsNegative() || !validMoney(expense.Total, amountDigits) ||
 		!validMoney(expense.SubTotal, amountDigits) || !validMoney(expense.TaxFeeTip, amountDigits) {
@@ -104,7 +127,7 @@ func ValidateMoney(expense types.Expense, items []types.Item, amountDigits int32
 		}
 		itemSubtotal = itemSubtotal.Add(item.LineTotal)
 	}
-	if len(items) > 0 && !itemSubtotal.Equal(expense.SubTotal) {
+	if len(items) > 0 && !itemSubtotal.Equal(itemsBeforeDiscount) {
 		return types.ErrInvalidMoney
 	}
 	return nil

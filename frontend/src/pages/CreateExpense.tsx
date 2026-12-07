@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 
 import Icon from "@mdi/react";
@@ -22,7 +22,8 @@ import DesktopBackLink from "../components/DesktopBackLink";
 import { CurrencyPicker } from "../components/group/CurrencyPicker";
 import { usePWAUpdateBlocker } from "../hooks/usePWAUpdateBlocker";
 import { ConfirmedReceiptDetails } from "../components/expense/ConfirmedReceiptDetails";
-import { printedReceiptTotal } from "../lib/receiptDraft";
+import { hasReceiptAdjustments, receiptMoney } from "../lib/receiptDraft";
+import { InlineReceiptAdjustments } from "../components/receipt/ReceiptAdjustments";
 
 const ReceiptScanPage = lazy(() => import("../components/receipt/ReceiptScanPage"));
 const ReceiptDraftReview = lazy(() => import("../components/receipt/ReceiptDraftReview"));
@@ -30,6 +31,7 @@ const ReceiptDraftReview = lazy(() => import("../components/receipt/ReceiptDraft
 const CreateExpenseContent = () => {
     usePWAUpdateBlocker(true);
     const pageRef = useFormFocusVisibility();
+    const [receiptDetailsExpanded, setReceiptDetailsExpanded] = useState(false);
     const {
         groupId,
         selectedGroupId,
@@ -39,8 +41,16 @@ const CreateExpenseContent = () => {
         selectedExpenseTypeId,
         setSelectedExpenseTypeId,
         totalInput,
-        setTotalInput,
+        amountInput,
+        amountNeedsCurrencyConfirmation,
+        setAmountInput,
         loyaltyRedemption,
+        receiptDiscount,
+        receiptDiscountStage,
+        adjustmentsPending,
+        discountClassificationBlocked,
+        usesAdjustmentBase,
+        changeReceiptAdjustments,
         description,
         setDescription,
         occurredOn,
@@ -87,8 +97,19 @@ const CreateExpenseContent = () => {
     }, [markMainFormVisited]);
 
     const selectGroup = (value: string) => {
+        setReceiptDetailsExpanded(false);
         setSelectedGroupId(value);
     };
+
+    const adjustments = { loyaltyRedemption, receiptDiscount, receiptDiscountStage };
+    const hasAdjustments = hasReceiptAdjustments(adjustments);
+    const canEditAmount = amountDigits !== null;
+    const currencyUnavailableMessage = groupMembersLoadStatus === "loading"
+        ? "Loading group currency…"
+        : selectedGroupId ? "Group currency unavailable" : "Choose a group first";
+    const amountHint = usesAdjustmentBase
+        ? "Use the prices on your receipt before subtracting any separate discounts or rewards."
+        : amountNeedsCurrencyConfirmation ? `Enter the amount in ${currency} for this group.` : "";
 
     return (
         <div ref={pageRef} className="page-shell expense-form-page">
@@ -132,13 +153,15 @@ const CreateExpenseContent = () => {
                                     <p className="font-semibold">Have a receipt?</p>
                                     <p className="mt-1 text-sm text-muted-foreground">Crop or cover private details, then review an OCR draft before saving.</p>
                                 </div>
-                                {selectedGroupId ? (
+                                {selectedGroupId && canEditAmount ? (
                                     <Link className="ui-button ui-button-primary min-h-11 shrink-0" to={`receipt?g=${encodeURIComponent(selectedGroupId)}`}>
                                         <Icon path={mdiCamera} size={0.85} aria-hidden="true" />
                                         Scan receipt
                                     </Link>
                                 ) : (
-                                    <button type="button" className="ui-button ui-button-primary min-h-11 shrink-0" disabled>Choose a group first</button>
+                                    <button type="button" className="ui-button ui-button-primary min-h-11 shrink-0" disabled>
+                                        {currencyUnavailableMessage}
+                                    </button>
                                 )}
                             </div>
                         ) : null}
@@ -236,29 +259,38 @@ const CreateExpenseContent = () => {
 
                             <div data-form-field className="col-span-2 sm:col-span-1">
                                 <label htmlFor="expense-total" className="text-xs font-semibold uppercase tracking-[0.2em] text-foreground/60">
-                                    {loyaltyRedemption === undefined ? "Amount" : "Out of pocket"}
+                                    {usesAdjustmentBase ? "Amount before adjustments" : "Total paid"}
                                 </label>
-                                {loyaltyRedemption !== undefined && <p>Printed total {printedReceiptTotal(totalInput, loyaltyRedemption, amountDigits)} · Loyalty redemption {loyaltyRedemption}</p>}
                                 <div className="mt-2 flex items-center gap-2">
                                     <label className="expense-form-input-shell flex w-full items-center rounded-2xl border border-border bg-background px-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] transition hover:border-primary/60 focus-within:border-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary">
                                         <input
                                             type="number"
                                             id="expense-total"
-                                            name="total"
+                                            name={usesAdjustmentBase ? "amountBeforeAdjustments" : "total"}
                                             className="min-w-0 grow border-0 bg-transparent outline-none"
                                             step={amountDigits === null ? undefined : moneyInputStep(amountDigits)}
                                             placeholder={amountDigits === null ? "Select a group" : moneyInputPlaceholder(amountDigits)}
-                                            value={totalInput}
+                                            value={amountInput}
+                                            aria-describedby={amountHint ? "expense-amount-hint" : undefined}
                                             onChange={(e) =>
-                                                setTotalInput(e.target.value)
+                                                setAmountInput(e.target.value)
                                             }
                                             required
                                             min={0}
-                                            disabled={amountDigits === null}
+                                            disabled={!canEditAmount}
                                         />
                                     </label>
-                                    <AmountCalculator amount={totalInput} amountDigits={amountDigits} currency={currency} onApply={setTotalInput} />
+                                    <AmountCalculator amount={amountInput} amountDigits={canEditAmount ? amountDigits : null} currency={currency} onApply={setAmountInput} />
                                 </div>
+                                {amountHint ? <p id="expense-amount-hint" className="mt-2 text-sm text-muted-foreground">{amountHint}</p> : null}
+                                {usesAdjustmentBase ? (
+                                    <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border pt-3">
+                                        <label htmlFor="expense-paid-total" className="text-sm font-semibold">Total paid</label>
+                                        <output id="expense-paid-total" aria-live="off" className="text-end font-semibold tabular-nums">
+                                            {totalInput ? receiptMoney(totalInput, currency, amountDigits) : "—"}
+                                        </output>
+                                    </div>
+                                ) : null}
                             </div>
                         </div>
 
@@ -266,8 +298,8 @@ const CreateExpenseContent = () => {
                             expenseTypes={expenseTypes} singleTypeId={selectedExpenseTypeId} onSingleTypeChange={setSelectedExpenseTypeId}
                             total={totalInput} currency={currency} amountDigits={amountDigits} />
 
-                        {receiptDetailsActive ? (
-                            <ConfirmedReceiptDetails
+                        <ConfirmedReceiptDetails
+                                key={selectedGroupId}
                                 merchant={merchant}
                                 onMerchantChange={setMerchant}
                                 subtotal={subtotalInput}
@@ -278,11 +310,28 @@ const CreateExpenseContent = () => {
                                 onTipChange={setTipInput}
                                 items={items}
                                 onItemsChange={setItems}
+                                editUnavailableMessage={canEditAmount ? undefined : currencyUnavailableMessage}
                                 amountStep={amountDigits === null ? undefined : moneyInputStep(amountDigits)}
-                                validationMessage={receiptValidationMessage}
+                                validationMessage={receiptDetailsActive && !adjustmentsPending ? receiptValidationMessage : null}
+                                disclosure={{
+                                    expanded: receiptDetailsExpanded,
+                                    onToggle: () => setReceiptDetailsExpanded(open => !open),
+                                    summary: adjustmentsPending || discountClassificationBlocked ? "Check receipt adjustments"
+                                        : receiptDetailsActive && receiptValidationMessage ? "Check receipt amounts"
+                                            : "Subtotal, tax, tip and adjustments",
+                                }}
+                                subtotalLabel={receiptDiscountStage === "subtotal" ? "Subtotal before discount (optional)" : undefined}
+                                subtotalDescription={hasAdjustments ? "Leave blank to calculate from the receipt amounts." : undefined}
+                                amountAdjustments={
+                                    <InlineReceiptAdjustments adjustments={adjustments} amount={amountInput} total={totalInput}
+                                        subtotal={subtotalInput} digits={amountDigits} currency={currency}
+                                        pending={adjustmentsPending} usesAdjustmentBase={usesAdjustmentBase}
+                                        discountClassificationBlocked={discountClassificationBlocked}
+                                        onChange={changeReceiptAdjustments} />
+                                }
+                                collapseItems
                                 compactItems
-                            />
-                        ) : null}
+                        />
 
                         <div className="mt-4 md:mt-6">
                             {groupMembersLoadStatus === "loading" ? (

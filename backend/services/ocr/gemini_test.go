@@ -28,7 +28,12 @@ func TestGeminiStrictExtractionAndProviderTransport(t *testing.T) {
 		require.Contains(t, request, "systemInstruction")
 		require.Contains(t, request["generationConfig"].(map[string]any), "responseJsonSchema")
 		schema := request["generationConfig"].(map[string]any)["responseJsonSchema"].(map[string]any)
-		items := schema["properties"].(map[string]any)["items"].(map[string]any)
+		properties := schema["properties"].(map[string]any)
+		items := properties["items"].(map[string]any)
+		for _, field := range []string{"receiptDiscount", "receiptDiscountStage", "loyaltyRedemption"} {
+			require.NotEmpty(t, properties[field].(map[string]any)["description"])
+			require.NotContains(t, schema["required"], field)
+		}
 		require.NotContains(t, items, "maxItems", "keep row limits in the server parser to avoid Gemini schema rejection")
 		_, _ = w.Write([]byte(envelope(sampleExtraction, "STOP")))
 	}))
@@ -91,13 +96,30 @@ func TestGeminiRejectsInvalidOrUnboundedOutput(t *testing.T) {
 }
 
 func TestPrintedRedemptionIsIndependentOfTheNote(t *testing.T) {
-	for _, redeemed := range []string{"10.00", "27.66", ""} {
-		raw := `{"merchant":"Canadian Tire","date":"","currencySuggestion":"CAD","subtotal":"24.48","tax":"3.18","tip":"","total":"27.66","items":[],"loyaltyRedemption":"` + redeemed + `","redemptionNoteConflict":true}`
+	for _, amount := range []struct{ printed, normalized string }{{"010.00", "10"}, {"27.66", "27.66"}, {"", ""}} {
+		raw := `{"merchant":"Canadian Tire","date":"","currencySuggestion":"CAD","subtotal":"24.48","tax":"3.18","tip":"","total":"27.66","items":[],"loyaltyRedemption":"` + amount.printed + `","redemptionNoteConflict":true}`
 		result, err := ParseGeminiExtraction([]byte(raw))
 		require.NoError(t, err)
 		draft := PrepareDraft(result)
 		require.True(t, draft.RedemptionNoteConflict)
-		require.Equal(t, redeemed, draft.LoyaltyRedemption.Value)
+		require.Equal(t, amount.normalized, draft.LoyaltyRedemption.Value)
 		require.Equal(t, "27.66", draft.Total.Value)
 	}
+}
+
+func TestPrintedDiscountDoesNotChangeThePurchaseTotal(t *testing.T) {
+	raw := `{"merchant":"Market","date":"","currencySuggestion":"CAD","subtotal":"27.50","tax":"2.50","tip":"","total":"30.00","items":[],"receiptDiscount":"002.50","receiptDiscountStage":"subtotal","loyaltyRedemption":"10.00","discountNoteConflict":true}`
+	result, err := ParseGeminiExtraction([]byte(raw))
+	require.NoError(t, err)
+	draft := PrepareDraft(result)
+	require.Equal(t, "2.5", draft.ReceiptDiscount.Value)
+	require.True(t, draft.ReceiptDiscount.RequiresReview)
+	require.True(t, draft.DiscountNoteConflict)
+	require.Equal(t, "subtotal", draft.ReceiptDiscountStage)
+	require.Equal(t, "30", draft.Total.Value)
+	unclear := strings.Replace(raw, `"receiptDiscountStage":"subtotal"`, `"receiptDiscountStage":""`, 1)
+	result, err = ParseGeminiExtraction([]byte(unclear))
+	require.NoError(t, err)
+	require.Empty(t, result.ReceiptDiscountStage)
+	require.NotNil(t, result.ReceiptDiscount)
 }

@@ -28,7 +28,7 @@
     },
     "subtotal": {
       "type": "string",
-      "description": "Tax-exclusive subtotal as a decimal string without currency symbols or grouping separators. Use the printed pre-tax subtotal, or normalize an explicitly tax-inclusive total by subtracting clearly printed included tax and any separately printed tip included in the total, as directed by the prompt. Otherwise empty if missing or uncertain."
+      "description": "Use the printed tax-exclusive subtotal. When deriving it from an explicitly tax-inclusive purchase total, subtract included tax and tip and add back any separate post-tax receipt discount. A discount already reflected in prices or applied before tax stays included in the net subtotal. Leave empty when the receipt does not establish these amounts and how they apply."
     },
     "tax": {
       "type": "string",
@@ -40,7 +40,20 @@
     },
     "total": {
       "type": "string",
-      "description": "Final receipt total as a decimal string. Exclude cash tendered, change and loyalty balances."
+      "description": "Printed purchase total after merchant discounts and before any payment or loyalty redemption. Exclude cash tendered, change and loyalty balances."
+    },
+    "receiptDiscount": {
+      "type": "string",
+      "description": "Positive decimal magnitude of a clearly printed receipt-wide coupon or discount actually applied to this purchase. Omit if absent; use an empty string if the amount is unreadable. Do not count duplicate summaries, savings comparisons, loyalty payments, store credit or gift cards. A discount attached to a product belongs in that item's net charged amount. Never emit a discount as a purchased item."
+    },
+    "receiptDiscountStage": {
+      "type": "string",
+      "enum": ["subtotal", "total", "included", ""],
+      "description": "For receiptDiscount use subtotal when sum(items) minus discount equals the printed pre-tax subtotal; total when subtotal plus printed tax and tip minus discount equals printed purchase total; included when charged item prices and printed subtotal already reflect the discount and there is no further deduction. Omit when receiptDiscount is absent. Use an empty string when printed arithmetic does not establish the stage."
+    },
+    "discountNoteConflict": {
+      "type": "boolean",
+      "description": "True only when the optional scan note contradicts the printed receipt-wide discount or where it was applied. Use printed evidence for amounts; the note alone is not evidence."
     },
     "redemptionNoteConflict": {
       "type": "boolean",
@@ -48,7 +61,7 @@
     },
     "loyaltyRedemption": {
       "type": "string",
-      "description": "Omit when no loyalty redemption is printed. Empty when a redemption is evident but its amount is unreadable. Otherwise its positive decimal amount."
+      "description": "Actual rewards used as payment, such as CTM REDEEMED, as a positive decimal string. Omit if absent. Use an empty string if printed but unreadable. Never infer from a scan note, savings, earned rewards, balances, store credit or gift cards."
     },
     "items": {
       "type": "array",

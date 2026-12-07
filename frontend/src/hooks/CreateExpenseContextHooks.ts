@@ -15,29 +15,34 @@ import {
 import { ExpenseCategoryAmount, ExpenseTypeItem } from "../types/expense";
 import { CurrencyMetadata } from "../lib/money";
 import type { PreparedReceipt } from "../lib/receiptEditor";
-import type { ConfirmedExpenseItem, OCRDraft, OCRScanUsage, ReviewedReceiptDraft } from "../types/ocr";
+import type { ConfirmedExpenseItem, OCRDraft, OCRScanUsage, ReviewedReceiptDraft, ReceiptAdjustments } from "../types/ocr";
 
 export type OCRWorkflowStatus = "idle" | "scanning" | "ready" | "error";
 
-export interface CreateExpenseContextType {
-    loyaltyRedemption?: string;
+export interface CreateExpenseContextType extends ReceiptAdjustments {
+    changeReceiptAdjustments: (changes: ReceiptAdjustments) => void;
+    adjustmentsPending: boolean;
+    discountClassificationBlocked: boolean;
+    usesAdjustmentBase: boolean;
+    amountInput: string;
+    amountNeedsCurrencyConfirmation: boolean;
+    setAmountInput: (value: string) => void;
     groupId: string | null;
     selectedGroupId: string | null;
-    setSelectedGroupId: Dispatch<SetStateAction<string | null>>;
+    setSelectedGroupId: (value: string | null) => void;
     selectedExpenseTypeId: string;
     setSelectedExpenseTypeId: Dispatch<SetStateAction<string>>;
     categoryBreakdown: ExpenseCategoryAmount[];
     setCategoryBreakdown: Dispatch<SetStateAction<ExpenseCategoryAmount[]>>;
     total: string;
     totalInput: string;
-    setTotalInput: Dispatch<SetStateAction<string>>;
     description: string;
     setDescription: Dispatch<SetStateAction<string>>;
     occurredOn: string;
     setOccurredOn: Dispatch<SetStateAction<string>>;
     currency: string;
     currencies: CurrencyMetadata[];
-    setCurrency: Dispatch<SetStateAction<string>>;
+    setCurrency: (value: string) => void;
     amountDigits: number | null;
     payer: string;
     setPayer: Dispatch<SetStateAction<string>>;
@@ -49,13 +54,13 @@ export interface CreateExpenseContextType {
     merchant: string;
     setMerchant: Dispatch<SetStateAction<string>>;
     subtotalInput: string;
-    setSubtotalInput: Dispatch<SetStateAction<string>>;
+    setSubtotalInput: (value: string) => void;
     taxInput: string;
-    setTaxInput: Dispatch<SetStateAction<string>>;
+    setTaxInput: (value: string) => void;
     tipInput: string;
-    setTipInput: Dispatch<SetStateAction<string>>;
+    setTipInput: (value: string) => void;
     items: ConfirmedExpenseItem[];
-    setItems: Dispatch<SetStateAction<ConfirmedExpenseItem[]>>;
+    setItems: (value: ConfirmedExpenseItem[]) => void;
     receiptDetailsActive: boolean;
 
     receiptOCREnabled: boolean | null;

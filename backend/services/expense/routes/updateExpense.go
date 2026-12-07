@@ -68,8 +68,11 @@ func (h *Handler) handleUpdateExpense(c *gin.Context) {
 	updatedExpense.PayByUserId = payerID
 	updatedExpense.ExpenseTypeID = payload.ExpenseTypeID
 	updatedExpense.ProviderName = payload.ProviderName
-	if payload.LoyaltyRedemption != nil {
-		updatedExpense.LoyaltyRedemption = payload.LoyaltyRedemption
+	if payload.ClearLoyaltyRedemption && payload.LoyaltyRedemption != nil ||
+		payload.ClearReceiptDiscount && (payload.ReceiptDiscount != nil || payload.ReceiptDiscountStage != "") ||
+		payload.ReceiptDiscount == nil && payload.ReceiptDiscountStage != "" {
+		utils.WriteError(c, http.StatusBadRequest, types.ErrInvalidMoney)
+		return
 	}
 	updatedExpense.SubTotal = payload.SubTotal
 	updatedExpense.TaxFeeTip = payload.TaxFeeTip
@@ -89,6 +92,32 @@ func (h *Handler) handleUpdateExpense(c *gin.Context) {
 		}
 		if groupCurrency != updatedExpense.Currency {
 			return types.ErrCurrencyMismatch
+		}
+		current, err := store.GetExpenseByID(expense.ID.String())
+		if err != nil {
+			return err
+		}
+		if current == nil || current.IsDeleted {
+			return types.ErrExpenseNotExist
+		}
+		switch {
+		case payload.ClearLoyaltyRedemption:
+			updatedExpense.LoyaltyRedemption = nil
+		case payload.LoyaltyRedemption != nil:
+			updatedExpense.LoyaltyRedemption = payload.LoyaltyRedemption
+		default:
+			updatedExpense.LoyaltyRedemption = current.LoyaltyRedemption
+		}
+		switch {
+		case payload.ClearReceiptDiscount:
+			updatedExpense.ReceiptDiscount = nil
+			updatedExpense.ReceiptDiscountStage = ""
+		case payload.ReceiptDiscount != nil:
+			updatedExpense.ReceiptDiscount = payload.ReceiptDiscount
+			updatedExpense.ReceiptDiscountStage = payload.ReceiptDiscountStage
+		default:
+			updatedExpense.ReceiptDiscount = current.ReceiptDiscount
+			updatedExpense.ReceiptDiscountStage = current.ReceiptDiscountStage
 		}
 		if err := store.CheckGroupParticipants(expense.GroupID.String(), expenseParticipantIDs(actorID, updatedExpense, allocations)); err != nil {
 			return err
@@ -150,7 +179,7 @@ func (h *Handler) handleUpdateExpense(c *gin.Context) {
 		if writeBalanceLedgerConflict(c, err) {
 			return
 		}
-		if errors.Is(err, types.ErrItemNotExist) || errors.Is(err, types.ErrLedgerNotExist) {
+		if errors.Is(err, types.ErrExpenseNotExist) || errors.Is(err, types.ErrItemNotExist) || errors.Is(err, types.ErrLedgerNotExist) {
 			utils.WriteError(c, http.StatusNotFound, err)
 			return
 		}

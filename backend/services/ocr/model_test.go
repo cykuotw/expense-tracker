@@ -56,6 +56,21 @@ func TestPrepareDraftPreservesAmbiguousProviderDate(t *testing.T) {
 	assert.Equal(t, ProvenanceProvider, draft.Date.Provenance)
 }
 
+func TestPrepareDraftNormalizesOptionalReceiptAmounts(t *testing.T) {
+	result := Result{
+		ReceiptDiscount:   new(Field{Value: "002.50", Provenance: ProvenanceProvider, Confidence: 90, RequiresReview: true}),
+		LoyaltyRedemption: new(Field{Value: "000.00", Provenance: ProvenanceProvider, RequiresReview: true}),
+	}
+	draft := PrepareDraft(result)
+	assert.Equal(t, Field{Value: "2.5", Provenance: ProvenanceProvider, Confidence: 90, RequiresReview: true}, *draft.ReceiptDiscount)
+	assert.Equal(t, "0", draft.LoyaltyRedemption.Value)
+	assert.Equal(t, "002.50", result.ReceiptDiscount.Value)
+
+	ambiguous := PrepareDraft(Result{ReceiptDiscount: new(Field{Value: "2,50"}), LoyaltyRedemption: new(Field{})})
+	assert.Equal(t, "2,50", ambiguous.ReceiptDiscount.Value)
+	assert.Empty(t, ambiguous.LoyaltyRedemption.Value)
+}
+
 func TestPrepareDraftDoesNotInferFromAmbiguousOrUnequalMoney(t *testing.T) {
 	draft := PrepareDraft(Result{
 		Subtotal: Field{Value: "10,00"},

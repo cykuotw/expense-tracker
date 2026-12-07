@@ -32,6 +32,7 @@ interface SplitExpensePageProps {
     onSave: (allocation: ExpenseAllocation) => void;
     returnTo: string;
     allowZero?: boolean;
+    pendingReceiptAdjustments?: boolean;
     total: string;
 }
 
@@ -45,6 +46,7 @@ export default function SplitExpensePage({
     returnTo,
     total,
     allowZero,
+    pendingReceiptAdjustments = false,
 }: SplitExpensePageProps) {
     const { finish } = useReturnNavigation(returnTo);
     const errorSummaryRef = useRef<HTMLDivElement>(null);
@@ -122,6 +124,11 @@ export default function SplitExpensePage({
                     noValidate
                     onSubmit={handleSubmit}
                 >
+                    {pendingReceiptAdjustments ? (
+                        <p className="text-sm text-muted-foreground" role="status">
+                            This split uses the current total. Apply your receipt adjustments on the expense page to update it.
+                        </p>
+                    ) : null}
                     <div
                         data-slot="split-editor"
                         className="overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10 md:contents"

@@ -129,13 +129,13 @@ describe("ReceiptDraftReview", () => {
         renderReview(false);
         expect(screen.getByText("Scan note: Fully redeemed")).toBeVisible();
         expect(screen.getByRole("alert")).toHaveTextContent("conflicts with the printed redemption");
-        const amount = screen.getByLabelText("Confirmed redemption amount");
+        const amount = screen.getByLabelText("Loyalty redemption");
         expect(screen.getByText("Out of pocket: 17.66 CAD")).toBeInTheDocument();
         fireEvent.change(amount, { target: { value: "30.00" } });
         expect(screen.getByRole("button", { name: "Use reviewed values" })).toBeDisabled();
         fireEvent.click(screen.getByRole("button", { name: "Remove redemption" }));
         expect(screen.getByLabelText(/^Total/)).toHaveValue(27.66);
-        fireEvent.click(screen.getByText("Add adjustment", { exact: true }));
+        fireEvent.click(screen.getByText("Add redemption or discount", { exact: true }));
         fireEvent.click(screen.getByRole("button", { name: "Add loyalty redemption" }));
         fireEvent.click(screen.getByRole("button", { name: "Redeem full total" }));
         fireEvent.click(screen.getByRole("button", { name: "Use reviewed values" }));

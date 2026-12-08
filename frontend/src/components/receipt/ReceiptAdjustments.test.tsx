@@ -53,7 +53,7 @@ it("keeps unused adjustments folded and allows canceling a blank adjustment", ()
     render(<CreateAmounts initial={{}} total="" />);
     const save = screen.getByRole("button", { name: "Save expense" });
     expect(screen.queryByLabelText("Receipt discount")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Add adjustment", { exact: true }));
+    fireEvent.click(screen.getByText("Add redemption or discount", { exact: true }));
     fireEvent.click(screen.getByRole("button", { name: "Add receipt discount" }));
     expect(screen.getByLabelText("Receipt discount")).toHaveValue("");
     expect(screen.queryByLabelText("Where the discount was applied")).not.toBeInTheDocument();

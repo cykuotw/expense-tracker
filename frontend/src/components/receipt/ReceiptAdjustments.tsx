@@ -6,6 +6,9 @@ import { decimalToUnits, unitsToDecimal } from "@/lib/money";
 import { hasReceiptAdjustments, printedReceiptTotal, receiptMoney, reviseReceiptAdjustments } from "@/lib/receiptDraft";
 import type { ReceiptAdjustments, ReceiptDiscountStage } from "@/types/ocr";
 
+const receiptAdjustmentsTitle = "Redemption / Discount";
+const addReceiptAdjustmentLabel = "Add redemption or discount";
+
 function AmountRow({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -15,14 +18,17 @@ function AmountRow({ label, children }: { label: string; children: ReactNode }) 
     );
 }
 
-export function ReceiptAmountRows({ adjustments, total, subtotal, tax, currency, digits }: {
+export function ReceiptAmountRows({ adjustments, total, subtotal, tax, currency, digits, heading: Heading, showAdjustments = true }: {
     adjustments: ReceiptAdjustments;
     total: string;
     subtotal: string;
     tax: string;
     currency: string;
     digits: number | null;
+    heading?: "h2" | "h3";
+    showAdjustments?: boolean;
 }) {
+    const id = useId();
     const { receiptDiscount, receiptDiscountStage, loyaltyRedemption } = adjustments;
     const printed = printedReceiptTotal(total, loyaltyRedemption, digits);
     const money = (value: string) => receiptMoney(value, currency, digits);
@@ -30,11 +36,38 @@ export function ReceiptAmountRows({ adjustments, total, subtotal, tax, currency,
     const discountUnits = digits === null || receiptDiscount === undefined ? null : decimalToUnits(receiptDiscount, digits);
     const beforeDiscount = digits !== null && subtotalUnits !== null && discountUnits !== null
         ? money(unitsToDecimal(subtotalUnits + discountUnits, digits)) : null;
+    const discountLabel = receiptDiscountStage === "included" ? "Receipt discount · Included in total"
+        : Heading && receiptDiscountStage === "subtotal" ? "Receipt discount · Before tax"
+            : Heading && receiptDiscountStage === "total" ? "Receipt discount · After tax" : "Receipt discount";
     const discount = receiptDiscount === undefined ? null : (
-        <AmountRow label={receiptDiscountStage === "included" ? "Receipt discount · Included in total" : "Receipt discount"}>
+        <AmountRow label={discountLabel}>
             {receiptDiscountStage === "included" ? "" : "−"}{money(receiptDiscount)}
         </AmountRow>
     );
+    const taxRow = tax && !/^0(?:\.0+)?$/.test(tax) ? <AmountRow label="Tax, fees & tip">{money(tax)}</AmountRow> : null;
+    const redemptionRow = loyaltyRedemption === undefined ? null
+        : <AmountRow label="Loyalty redemption">−{money(loyaltyRedemption)}</AmountRow>;
+
+    if (Heading) {
+        return (
+            <div className="grid gap-3">
+                <section aria-labelledby={`${id}-amounts`} className="grid gap-2">
+                    <Heading id={`${id}-amounts`} className="text-sm font-semibold">Receipt amounts</Heading>
+                    <dl className="grid gap-2 text-sm">
+                        {subtotal ? <AmountRow label={receiptDiscountStage === "subtotal" ? "Subtotal after discount" : "Subtotal"}>{money(subtotal)}</AmountRow> : null}
+                        {taxRow}
+                        {hasReceiptAdjustments(adjustments) ? <AmountRow label="Printed receipt total">{printed ? money(printed) : "Unavailable"}</AmountRow> : null}
+                    </dl>
+                </section>
+                {showAdjustments && (discount || redemptionRow) ? (
+                    <section aria-labelledby={`${id}-adjustments`} className="grid gap-2 border-t border-border pt-3">
+                        <Heading id={`${id}-adjustments`} className="text-sm font-semibold">{receiptAdjustmentsTitle}</Heading>
+                        <dl className="grid gap-2 text-sm">{discount}{redemptionRow}</dl>
+                    </section>
+                ) : null}
+            </div>
+        );
+    }
     return (
         <dl className="grid gap-2 text-sm">
             {subtotal ? (
@@ -43,10 +76,10 @@ export function ReceiptAmountRows({ adjustments, total, subtotal, tax, currency,
                 </AmountRow>
             ) : null}
             {receiptDiscountStage === "subtotal" ? discount : null}
-            {tax && !/^0(?:\.0+)?$/.test(tax) ? <AmountRow label="Tax, fees & tip">{money(tax)}</AmountRow> : null}
+            {taxRow}
             {receiptDiscountStage === "total" ? discount : null}
             <AmountRow label="Printed total">{printed ? money(printed) : "Unavailable"}</AmountRow>
-            {loyaltyRedemption !== undefined ? <AmountRow label="Loyalty redemption">−{money(loyaltyRedemption)}</AmountRow> : null}
+            {redemptionRow}
             {receiptDiscountStage === "included" ? discount : null}
         </dl>
     );
@@ -88,7 +121,9 @@ export function ReceiptAdjustmentInputs({ adjustments, onChange, printedTotal, s
 
     return (
         <fieldset className="grid min-w-0 gap-4">
-            <legend className="sr-only">Receipt adjustments</legend>
+            <legend className={hasReceiptAdjustments(adjustments) ? "mb-2 text-sm font-semibold" : "sr-only"}>
+                {receiptAdjustmentsTitle}
+            </legend>
             {receiptDiscount !== undefined ? (
                 <div className="grid gap-2">
                     <Field className="gap-1.5" data-invalid={error?.field === "discount" || undefined}>
@@ -128,7 +163,7 @@ export function ReceiptAdjustmentInputs({ adjustments, onChange, printedTotal, s
             {loyaltyRedemption !== undefined ? (
                 <div className="grid gap-2">
                     <Field className="gap-1.5" data-invalid={error?.field === "redemption" || undefined}>
-                        <FieldLabel htmlFor={`${id}-redemption`}>{inline ? "Loyalty redemption" : "Confirmed redemption amount"}</FieldLabel>
+                        <FieldLabel htmlFor={`${id}-redemption`}>Loyalty redemption</FieldLabel>
                         <Input id={`${id}-redemption`} inputMode="decimal" variant="expense"
                             aria-invalid={error?.field === "redemption" || undefined} aria-describedby={error?.field === "redemption" ? errorID : undefined}
                             onBlur={onFieldBlur}
@@ -149,7 +184,7 @@ export function ReceiptAdjustmentInputs({ adjustments, onChange, printedTotal, s
             {receiptDiscount === undefined || loyaltyRedemption === undefined ? (
                 <details className="text-sm" open={showAddChoices || undefined}>
                     <summary id={`${id}-add`} className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-primary">
-                        <span aria-hidden="true">+</span> Add adjustment
+                        <span aria-hidden="true">+</span> {addReceiptAdjustmentLabel}
                     </summary>
                     <div className="flex flex-wrap gap-2 pt-2">
                         {receiptDiscount === undefined ? <Button type="button" variant="outline" className="min-h-11"
@@ -252,12 +287,13 @@ export function ExpenseReceiptAdjustments({ adjustments, total, subtotal, tax, t
 
     return (
         <div className="mt-3 grid gap-2">
-            {active ? <ReceiptAmountRows adjustments={adjustments} total={total} subtotal={subtotal} tax={charges} currency={currency} digits={digits} /> : null}
+            {active ? <ReceiptAmountRows heading="h2" showAdjustments={pending === null} adjustments={adjustments}
+                total={total} subtotal={subtotal} tax={charges} currency={currency} digits={digits} /> : null}
             <Button type="button" variant="ghost" className="min-h-11 justify-self-start px-2"
                 aria-expanded={pending !== null} aria-controls={id} onClick={() => {
                     setShowError(false);
                     onPendingChange(pending === null ? adjustments : null);
-                }}>{pending !== null ? "Cancel adjustment edits" : active ? "Edit adjustments" : "Add receipt adjustments"}</Button>
+                }}>{pending !== null ? "Cancel adjustment edits" : active ? "Edit redemption or discount" : addReceiptAdjustmentLabel}</Button>
             <div id={id} hidden={pending === null}>
                 {pending !== null ? (
                     <div className="grid gap-3 rounded-xl border border-border p-3">

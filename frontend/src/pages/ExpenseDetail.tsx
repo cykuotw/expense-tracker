@@ -308,31 +308,28 @@ function ExpenseSummary({
                 Boolean(value) && values.indexOf(value) === index
         )
         .join(" · ");
+    const hasAdjustments = hasReceiptAdjustments(expenseDetail);
 
     return (
         <section aria-labelledby="expense-summary-title">
             <Card className="panel-card gap-5 rounded-[2rem] py-5 sm:py-6 md:py-8">
-                <CardHeader className="gap-2 px-5 sm:px-6 md:px-8">
-                    <div className="section-label">Expense summary</div>
-                    <CardTitle>
-                        <h2 id="expense-summary-title">{hasReceiptAdjustments(expenseDetail) ? "Out of pocket" : "Total"}</h2>
-                    </CardTitle>
-                    <CardDescription>
-                        The recorded amount for this expense.
-                    </CardDescription>
-                </CardHeader>
                 <CardContent className="flex flex-col gap-5 px-5 sm:px-6 md:px-8">
-                    <div className="text-4xl font-bold tracking-[-0.04em] text-primary tabular-nums sm:text-5xl">
-                        {formatExpenseMoney(
-                            expenseDetail.total,
-                            expenseDetail.currency,
-                            amountDigits
-                        )}
+                    <div className="grid gap-1">
+                        <h2 id="expense-summary-title" className="text-base font-medium">
+                            Total paid
+                        </h2>
+                        <p className="text-4xl font-bold tracking-[-0.04em] text-primary tabular-nums sm:text-5xl">
+                            {formatExpenseMoney(
+                                expenseDetail.total,
+                                expenseDetail.currency,
+                                amountDigits
+                            )}
+                        </p>
                     </div>
 
-                    {hasReceiptAdjustments(expenseDetail) ? (
+                    {expenseDetail.subTotal || Number(expenseDetail.taxFeeTip) || hasAdjustments ? (
                         <div className="max-w-lg border-t border-border pt-4">
-                            <ReceiptAmountRows adjustments={expenseDetail} total={expenseDetail.total} subtotal={expenseDetail.subTotal}
+                            <ReceiptAmountRows heading="h3" adjustments={expenseDetail} total={expenseDetail.total} subtotal={expenseDetail.subTotal}
                                 tax={expenseDetail.taxFeeTip} currency={expenseDetail.currency} digits={amountDigits} />
                         </div>
                     ) : null}
@@ -558,12 +555,6 @@ function ReceiptDetails({
         expenseDetail.currency,
         amountDigits
     );
-    const taxFeeTip = formatExpenseMoney(
-        expenseDetail.taxFeeTip,
-        expenseDetail.currency,
-        amountDigits
-    );
-    const hasTaxFeeTip = Number(expenseDetail.taxFeeTip) !== 0;
     const subtotalLabel = expenseDetail.receiptDiscountStage === "subtotal" ? "Subtotal after discount" : "Subtotal";
 
     return (
@@ -618,54 +609,7 @@ function ReceiptDetails({
                     No itemized receipt details were saved.
                 </div>
             )}
-            {!hasReceiptAdjustments(expenseDetail) ? (
-                <>
-                    <Separator />
-                    <dl className="flex flex-col gap-3">
-                        {subtotal ? <MoneyRow label="Subtotal" value={subtotal} /> : null}
-                        {hasTaxFeeTip && taxFeeTip ? <MoneyRow label="Tax, fees & tip" value={taxFeeTip} /> : null}
-                        <MoneyRow
-                            label="Total"
-                            value={formatExpenseMoney(expenseDetail.total, expenseDetail.currency, amountDigits) ?? expenseDetail.total}
-                            emphasized
-                        />
-                    </dl>
-                </>
-            ) : null}
         </ExpenseDetailSection>
-    );
-}
-
-function MoneyRow({
-    label,
-    value,
-    emphasized = false,
-}: {
-    label: string;
-    value: string;
-    emphasized?: boolean;
-}) {
-    return (
-        <div className="flex items-baseline justify-between gap-3">
-            <dt
-                className={
-                    emphasized
-                        ? "font-semibold text-foreground"
-                        : "text-sm text-muted-foreground"
-                }
-            >
-                {label}
-            </dt>
-            <dd
-                className={
-                    emphasized
-                        ? "font-bold text-foreground tabular-nums"
-                        : "font-semibold text-foreground tabular-nums"
-                }
-            >
-                {value}
-            </dd>
-        </div>
     );
 }
 

@@ -316,9 +316,9 @@ const CreateExpenseContent = () => {
                                 disclosure={{
                                     expanded: receiptDetailsExpanded,
                                     onToggle: () => setReceiptDetailsExpanded(open => !open),
-                                    summary: adjustmentsPending || discountClassificationBlocked ? "Check receipt adjustments"
+                                    summary: adjustmentsPending || discountClassificationBlocked ? "Check redemption or discount"
                                         : receiptDetailsActive && receiptValidationMessage ? "Check receipt amounts"
-                                            : "Subtotal, tax, tip and adjustments",
+                                            : "Subtotal, tax, tip, redemption and discount",
                                 }}
                                 subtotalLabel={receiptDiscountStage === "subtotal" ? "Subtotal before discount (optional)" : undefined}
                                 subtotalDescription={hasAdjustments ? "Leave blank to calculate from the receipt amounts." : undefined}

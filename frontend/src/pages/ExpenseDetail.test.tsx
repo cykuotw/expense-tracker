@@ -107,9 +107,20 @@ describe("ExpenseDetail", () => {
         const expense = { ...baseExpense, ...adjustments, subTotal: "8.00", taxFeeTip: "2.00" };
         apiFetchMock.mockImplementation((path: string) => Promise.resolve(jsonResponse(path === "/currencies" ? currencyMetadata : expense)));
         renderExpenseDetail();
-        const summary = await screen.findByRole("region", { name: "Out of pocket" });
-        expect(within(summary).getByText("Subtotal").nextElementSibling).toHaveTextContent("8.00 CAD");
-        expect(within(summary).getByText("Tax, fees & tip").nextElementSibling).toHaveTextContent("2.00 CAD");
+        const summary = await screen.findByRole("region", { name: "Total paid" });
+        const amounts = within(summary).getByRole("region", { name: "Receipt amounts" });
+        const deductions = within(summary).getByRole("region", { name: "Redemption / Discount" });
+        expect(within(amounts).getByText("Subtotal").nextElementSibling).toHaveTextContent("8.00 CAD");
+        expect(within(amounts).getByText("Tax, fees & tip").nextElementSibling).toHaveTextContent("2.00 CAD");
+        expect(within(deductions).getByText(/^(Loyalty redemption|Receipt discount)/)).toBeVisible();
+    });
+
+    it("shows receipt amounts for an expense without items or adjustments", async () => {
+        renderExpenseDetail();
+        const summary = await screen.findByRole("region", { name: "Total paid" });
+        const amounts = within(summary).getByRole("region", { name: "Receipt amounts" });
+        expect(within(amounts).getByText("Subtotal")).toBeVisible();
+        expect(screen.queryByRole("region", { name: "Redemption / Discount" })).not.toBeInTheDocument();
     });
 
     it.each([
@@ -167,7 +178,7 @@ describe("ExpenseDetail", () => {
         expect(screen.queryByRole("link", { name: /Edit expense/i })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /Delete expense/i })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Receipt scan" })).not.toBeInTheDocument();
-        expect(screen.getAllByText("10.00 CAD")).toHaveLength(1);
+        expect(within(screen.getByRole("region", { name: "Receipt amounts" })).getByText("10.00 CAD")).toBeVisible();
         expect(screen.getAllByRole("link", { name: /Back to group/i })).toHaveLength(2);
     });
 
@@ -184,7 +195,7 @@ describe("ExpenseDetail", () => {
         ).not.toBeInTheDocument();
         expect(screen.getByText("Jan 1, 2026")).toBeVisible();
         expect(screen.getByText("Current")).toBeVisible();
-        expect(screen.getAllByText("10.00 CAD")).toHaveLength(1);
+        expect(within(screen.getByRole("region", { name: "Receipt amounts" })).getByText("10.00 CAD")).toBeVisible();
         expect(screen.queryByText(/Added by Current on/i)).not.toBeInTheDocument();
         expect(
             screen.queryByRole("link", { name: "View receipt image" })
@@ -288,9 +299,10 @@ describe("ExpenseDetail", () => {
         expect(screen.queryByText("Sparkling water")).not.toBeInTheDocument();
         fireEvent.click(itemsToggle);
         expect(itemsToggle).toHaveAttribute("aria-expanded", "true");
-        expect(screen.getByText("25.00 CAD")).toBeVisible();
-        expect(screen.getByText("3.40 CAD")).toBeVisible();
-        expect(screen.getAllByText("28.40 CAD")).toHaveLength(2);
+        const amounts = screen.getByRole("region", { name: "Receipt amounts" });
+        expect(within(amounts).getByText("25.00 CAD")).toBeVisible();
+        expect(within(amounts).getByText("3.40 CAD")).toBeVisible();
+        expect(screen.getByText("28.40 CAD")).toBeVisible();
 
         const receiptSection = screen.queryByRole("region", {
             name: "Items",
@@ -300,8 +312,7 @@ describe("ExpenseDetail", () => {
         const receiptItems = within(receiptSection!).getAllByRole("listitem");
         expect(receiptItems[0]).toHaveTextContent("Burger");
         expect(receiptItems[1]).toHaveTextContent("Sparkling water");
-        expect(receiptSection!.querySelector("ol")!.compareDocumentPosition(receiptSection!.querySelector("dl")!))
-            .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(within(receiptSection!).queryByText("Tax, fees & tip")).not.toBeInTheDocument();
         fireEvent.click(itemsToggle);
         expect(screen.queryByText("Sparkling water")).not.toBeInTheDocument();
         expect(screen.getByText("2 items · Subtotal 25.00 CAD")).toBeVisible();

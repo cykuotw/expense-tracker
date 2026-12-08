@@ -42,7 +42,7 @@ Deposits:
 Names and missing information:
 - Make product descriptions readable by removing quantity prefixes, tidying punctuation/capitalization, and expanding abbreviations only when their meaning is clear from the receipt itself. Preserve ambiguous abbreviations; do not invent product identity, size, variety, or brand details from outside knowledge.
 - Use consistent capitalization for the visible merchant name without changing its identity.
-- Use only the transaction date visible on the receipt. Do not substitute a filename date, photo capture date, or today's date. Leave it empty if not visible.
+- Use only the transaction date printed on the receipt. Verify the year against the printed digits and preserve it even if it is older than expected. If the year or any other part of the date is missing, unreadable, or ambiguous, leave the date empty. Do not guess the year or substitute a filename date, photo capture date, or today's date.
 - A currency suggestion may use clear receipt evidence such as an explicit currency code or an unambiguous country/address context. A dollar sign or a familiar chain name alone is insufficient; leave the currency empty when uncertain.
 - Return only JSON matching the supplied schema.
 

@@ -160,6 +160,7 @@ def require_cutover_only(plan: dict[str, Any]) -> dict[str, list[str]]:
     allowed = {
         "aws_eip.temporary_postgres",
         "aws_eip_association.temporary_postgres",
+        "aws_eip_association.maintenance_postgres",
         "aws_vpc_security_group_ingress_rule.ssh",
     }
     unsafe = {}
@@ -177,6 +178,7 @@ def require_temporary_access_create(plan: dict[str, Any]) -> dict[str, list[str]
     allowed = {
         "aws_eip.temporary_postgres",
         "aws_eip_association.temporary_postgres",
+        "aws_eip_association.maintenance_postgres",
         "aws_vpc_security_group_ingress_rule.ssh",
     }
     unsafe = {}

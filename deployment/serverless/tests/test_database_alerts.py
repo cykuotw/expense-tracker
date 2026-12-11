@@ -171,7 +171,7 @@ class DatabaseAlertInfrastructureTest(unittest.TestCase):
         from common.command import CommandError
         context = mock.MagicMock()
         tf = mock.MagicMock()
-        temporary = ["aws_eip.temporary_postgres[0]", "aws_eip_association.temporary_postgres[0]", "aws_vpc_security_group_ingress_rule.ssh[0]"]
+        temporary = ["aws_eip.temporary_postgres[0]", "aws_eip_association.maintenance_postgres[0]", "aws_vpc_security_group_ingress_rule.ssh[0]"]
         tf.show_plan.side_effect = [
             {"resource_changes": [{"address": address, "change": {"actions": [action]}} for address in temporary]}
             for action in ("create", "delete")
@@ -179,7 +179,7 @@ class DatabaseAlertInfrastructureTest(unittest.TestCase):
         configure = mock.Mock(side_effect=CommandError("installation failed"))
         with mock.patch.object(workflow, "_terraform", side_effect=lambda *args, **kwargs: contextlib.nullcontext(Path("/tmp/test-vars"))), mock.patch.object(workflow, "Terraform", return_value=tf), mock.patch.object(workflow.database_backup, "diagnose") as diagnose:
             with self.assertRaisesRegex(CommandError, "installation failed"):
-                workflow._configure_backup_with_temporary_access(context, configure=configure)
+                workflow._configure_backup_with_temporary_access(context, {"database_network_interface_id": "eni-00000000000000000"}, configure=configure)
         self.assertEqual(tf.apply.call_count, 2)
         configure.assert_called_once()
         diagnose.assert_not_called()

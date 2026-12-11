@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -169,13 +170,16 @@ def _terraform(
     *,
     restore_verification: bool = False,
     use_lambda_aliases: bool = True,
+    maintenance_database_network_interface_id: str | None = None,
 ):
+    variables = context.config.terraform_variables(
+        temporary_access=temporary,
+        restore_verification=restore_verification,
+        use_lambda_aliases=use_lambda_aliases,
+    )
+    variables["maintenance_database_network_interface_id"] = maintenance_database_network_interface_id
     return protected_json(
-        context.config.terraform_variables(
-            temporary_access=temporary,
-            restore_verification=restore_verification,
-            use_lambda_aliases=use_lambda_aliases,
-        ),
+        variables,
         prefix="expense-terraform-vars-",
     )
 
@@ -1676,7 +1680,7 @@ def _apply_backup_infrastructure(context: Context) -> dict[str, Any]:
 
 
 TEMPORARY_ACCESS_TARGETS = (
-    "aws_eip.temporary_postgres", "aws_eip_association.temporary_postgres",
+    "aws_eip.temporary_postgres", "aws_eip_association.maintenance_postgres",
     "aws_vpc_security_group_ingress_rule.ssh",
 )
 RESTORE_TARGETS = (
@@ -1686,9 +1690,12 @@ RESTORE_TARGETS = (
 )
 
 
-def _configure_backup_with_temporary_access(context: Context, *, configure=None) -> None:
+def _configure_backup_with_temporary_access(context: Context, outputs: dict, *, configure=None) -> None:
+    interface_id = outputs.get("database_network_interface_id")
+    if not isinstance(interface_id, str) or not re.fullmatch(r"eni-(?:[0-9a-f]{8}|[0-9a-f]{17})", interface_id):
+        raise CommandError("maintenance access requires a valid existing database_network_interface_id output; refusing to plan")
     with tempfile.TemporaryDirectory(prefix="expense-serverless-backup-access-") as temporary:
-        with _terraform(context, True) as variables:
+        with _terraform(context, True, maintenance_database_network_interface_id=interface_id) as variables:
             terraform = Terraform(context.terraform_root, variables)
             terraform.init()
             terraform.validate()
@@ -1712,7 +1719,7 @@ def _configure_backup_with_temporary_access(context: Context, *, configure=None)
                 raise CommandError(f"backup configuration failed; diagnostics also failed: {diagnostic_error}") from error
             raise
         finally:
-            with _terraform(context, False) as variables:
+            with _terraform(context, False, maintenance_database_network_interface_id=interface_id) as variables:
                 terraform = Terraform(context.terraform_root, variables)
                 cleanup_path = Path(temporary) / "backup-access-cleanup.tfplan"
                 terraform.plan(cleanup_path, targets=TEMPORARY_ACCESS_TARGETS)
@@ -1730,7 +1737,7 @@ def apply_operating_hours(context: Context) -> None:
             raise CommandError("hours-apply requires an existing deployment; deploy application support first")
         outputs = terraform.output()
     runtime.repair_secret_boundary(context.terraform_root, context.config)
-    hours.apply(context, outputs, lambda: _configure_backup_with_temporary_access(context))
+    hours.apply(context, outputs, lambda: _configure_backup_with_temporary_access(context, outputs))
 
 
 def configure_database_alerts(context: Context) -> None:
@@ -1740,7 +1747,7 @@ def configure_database_alerts(context: Context) -> None:
     artifacts.build(context.repo_root, context.serverless_root / "build")
     _ensure_postgres_backup_profile(context, outputs)
     step("database connection monitor configuration")
-    _configure_backup_with_temporary_access(context, configure=database_alerts.configure)
+    _configure_backup_with_temporary_access(context, outputs, configure=database_alerts.configure)
     step("database connection monitor configuration", "pass")
 
 
@@ -1753,7 +1760,7 @@ def configure_backup(context: Context) -> None:
     backup_outputs = _apply_backup_infrastructure(context)
     _ensure_postgres_backup_profile(context, backup_outputs)
     step("database backup configuration")
-    _configure_backup_with_temporary_access(context)
+    _configure_backup_with_temporary_access(context, backup_outputs)
     step("database backup configuration", "pass")
     print("deployment_state=complete")
 

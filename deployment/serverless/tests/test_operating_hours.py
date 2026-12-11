@@ -293,10 +293,33 @@ class OperatingHoursTest(unittest.TestCase):
         import workflow
         context = mock.MagicMock()
         terraform = mock.MagicMock()
-        with mock.patch.object(workflow, "_terraform", side_effect=lambda *a, **k: contextlib.nullcontext(Path("/tmp/fixture-vars"))), mock.patch.object(workflow, "Terraform", return_value=terraform), mock.patch.object(workflow, "require_temporary_access_create", return_value={}), mock.patch.object(workflow, "require_cutover_only", return_value={}):
-            workflow._configure_backup_with_temporary_access(context, configure=mock.Mock())
+        interface_id = "eni-00000000000000000"
+        with mock.patch.object(workflow, "_terraform", side_effect=lambda *a, **k: contextlib.nullcontext(Path("/tmp/fixture-vars"))) as variables, mock.patch.object(workflow, "Terraform", return_value=terraform), mock.patch.object(workflow, "require_temporary_access_create", return_value={}), mock.patch.object(workflow, "require_cutover_only", return_value={}):
+            workflow._configure_backup_with_temporary_access(context, {"database_network_interface_id": interface_id}, configure=mock.Mock())
+        self.assertEqual(variables.call_args_list, [
+            mock.call(context, True, maintenance_database_network_interface_id=interface_id),
+            mock.call(context, False, maintenance_database_network_interface_id=interface_id),
+        ])
         for call in terraform.plan.call_args_list:
             self.assertEqual(call.kwargs["targets"], workflow.TEMPORARY_ACCESS_TARGETS)
+            self.assertNotIn("aws_eip_association.temporary_postgres", call.kwargs["targets"])
+
+    def test_maintenance_access_rejects_missing_or_invalid_interface_before_planning(self):
+        import workflow
+        for value in (None, "", "i-00000000000000000", "eni-invalid"):
+            with self.subTest(value=value), mock.patch.object(workflow, "Terraform") as terraform:
+                with self.assertRaisesRegex(CommandError, "database_network_interface_id"):
+                    workflow._configure_backup_with_temporary_access(mock.MagicMock(), {"database_network_interface_id": value})
+                terraform.assert_not_called()
+
+    def test_maintenance_access_guards_allow_association_but_reject_host_updates(self):
+        from common.terraform import require_temporary_access_create, require_cutover_only
+        for guard, action in ((require_temporary_access_create, "create"), (require_cutover_only, "delete")):
+            resources = [{"address": "aws_eip_association.maintenance_postgres[0]", "change": {"actions": [action]}}]
+            guard({"resource_changes": resources})
+            for host in ("aws_instance.postgres", "aws_launch_template.postgres"):
+                with self.assertRaises(CommandError):
+                    guard({"resource_changes": resources + [{"address": host, "change": {"actions": ["update"]}}]})
 
 
 if __name__ == "__main__": unittest.main()

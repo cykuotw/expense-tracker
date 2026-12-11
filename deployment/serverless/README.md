@@ -504,6 +504,9 @@ It binds the existing database instance ID from deployment outputs, keeping the
 database host and launch template outside the schedule plan's dependency graph.
 These targeted plans refresh their resource graph before comparing changes,
 including provider metadata on the existing schedule failure queue.
+Backup maintenance binds its temporary public-IP association to the existing
+database network-interface output, keeping host and launch-template updates
+outside the temporary-access plan as well.
 Fresh deployment defers EC2 schedules until this binding is available. The
 action continues to reject unrelated changes and all database replacements;
 it does not apply pending host changes introduced by provider upgrades.

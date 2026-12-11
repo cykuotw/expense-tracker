@@ -308,8 +308,24 @@ resource "aws_eip" "temporary_postgres" {
     Name = "${local.resource_prefix}-postgres-temporary", Component = "database"
   })
 }
+variable "maintenance_database_network_interface_id" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.maintenance_database_network_interface_id == null ? true : can(regex("^eni-([0-9a-f]{8}|[0-9a-f]{17})$", var.maintenance_database_network_interface_id))
+    error_message = "Maintenance access requires an existing database network interface ID."
+  }
+}
+
 resource "aws_eip_association" "temporary_postgres" {
-  count                = var.enable_temporary_public_access ? 1 : 0
+  count                = var.enable_temporary_public_access && var.maintenance_database_network_interface_id == null ? 1 : 0
   network_interface_id = aws_instance.postgres.primary_network_interface_id
+  allocation_id        = aws_eip.temporary_postgres[0].id
+}
+
+# Maintenance must not pull the managed host/launch template into its plan.
+resource "aws_eip_association" "maintenance_postgres" {
+  count                = var.enable_temporary_public_access && var.maintenance_database_network_interface_id != null ? 1 : 0
+  network_interface_id = var.maintenance_database_network_interface_id
   allocation_id        = aws_eip.temporary_postgres[0].id
 }

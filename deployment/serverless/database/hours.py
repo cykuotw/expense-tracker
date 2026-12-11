@@ -31,7 +31,7 @@ ALLOWED = frozenset({
 STOP_ADDRESSES = frozenset(f'aws_scheduler_schedule.database_hours["{key}"]' for key in ("start", "stop", "safety-stop"))
 
 
-def require_support(context, outputs: dict) -> None:
+def require_support(context, outputs: dict, *, require_worker_policy: bool = True) -> None:
     message = "operating hours requires deployed frontend and Sender support; run ACTION=update SCOPE=all first"
     bucket = str(outputs["frontend_bucket_name"])
     # Project only public policy fields; never retrieve or print credentials.
@@ -49,6 +49,8 @@ def require_support(context, outputs: dict) -> None:
         valid = False
     if not valid:
         raise CommandError(message)
+    if not require_worker_policy:
+        return
     # Worker policy belongs to an immutable application release, not a live
     # environment mutation. Require a backend update before changing schedules.
     worker_policy = context.aws.json(

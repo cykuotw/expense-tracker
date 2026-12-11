@@ -81,6 +81,42 @@ class OperatingHoursTest(unittest.TestCase):
             with self.assertRaisesRegex(CommandError, "matching Worker policy"):
                 hours.require_support(context, outputs)
 
+    def test_backend_update_can_publish_changed_timezone_but_frontend_cannot(self):
+        import json
+        import workflow
+        context = mock.MagicMock()
+        context.config.operating_hours = parse({"enabled": True, "timezone": "Asia/Taipei"})
+        context.aws.call.return_value = 'window.__APP_CONFIG__ = Object.freeze({"operatingHoursPolicyVersion":1});'
+        outputs = {"frontend_bucket_name": "public", "sender_function_name": "sender", "worker_function_name": "worker"}
+        for scope in ("backend", "frontend"):
+            with self.subTest(scope=scope):
+                context.aws.json.side_effect = [
+                    {"bucket": "public", "version": "1"},
+                    json.dumps(parse({"enabled": True, "timezone": "America/Toronto"}).public()),
+                ]
+                with mock.patch.object(workflow, "preflight"), \
+                     mock.patch.object(workflow, "_require_complete", return_value=outputs), \
+                     mock.patch.object(workflow, "ReleaseStore", side_effect=RuntimeError("reached release update")) as store:
+                    if scope == "backend":
+                        with self.assertRaisesRegex(RuntimeError, "reached release update"):
+                            workflow.update(context, scope)
+                        store.assert_called_once()
+                    else:
+                        with self.assertRaisesRegex(CommandError, "matching Worker policy"):
+                            workflow.update(context, scope)
+                        store.assert_not_called()
+
+    def test_backend_update_still_requires_deployed_component_support(self):
+        context = mock.MagicMock()
+        outputs = {"frontend_bucket_name": "public", "sender_function_name": "sender"}
+        context.aws.json.return_value = None
+        with self.assertRaisesRegex(CommandError, "SCOPE=all"):
+            hours.require_support(context, outputs, require_worker_policy=False)
+        context.aws.json.return_value = {"bucket": "public", "version": "1"}
+        context.aws.call.return_value = 'window.__APP_CONFIG__ = Object.freeze({});'
+        with self.assertRaisesRegex(CommandError, "SCOPE=all"):
+            hours.require_support(context, outputs, require_worker_policy=False)
+
     def test_reject_invalid_policy_and_backup_margins(self):
         for value in ({"timezone": "EST"}, {"timezone": "America/Unknown"}, {"enabled": 1}, {"start": "9:00"}, {"stop": "09:00"}, {"safety_stop": "12:00"}, {"unknown": True}):
             with self.subTest(value=value), self.assertRaises(ValueError): parse(value)

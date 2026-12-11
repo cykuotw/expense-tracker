@@ -1086,7 +1086,9 @@ def update(context: Context, scope: str) -> None:
     outputs = _require_complete(context, require_healthy=scope != "all")
     if scope != "all" and context.config.operating_hours.configured:
         from database.hours import require_support
-        require_support(context, outputs)
+        # Backend updates publish the desired policy; only schedule activation
+        # (and updates that cannot replace the Worker) require it to match now.
+        require_support(context, outputs, require_worker_policy=scope != "backend")
     step("preflight", "pass")
     store = ReleaseStore(context.aws, context.config)
     current_pointer = store.get_current()

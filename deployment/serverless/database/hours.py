@@ -133,7 +133,9 @@ def apply(context, outputs: dict, configure_backup) -> None:
             terraform.init()
             terraform.validate()
             plan = Path(temporary) / "hours.tfplan"
-            terraform.plan(plan, targets=TARGETS)
+            # Refresh the bounded schedule graph so provider metadata upgrades
+            # do not become empty SQS attribute updates from stale state.
+            terraform.plan(plan, targets=TARGETS, refresh=True)
             actions = validate_plan(terraform.show_plan(plan), enabled=hours.enabled)
             if actions:
                 terraform.apply(plan)

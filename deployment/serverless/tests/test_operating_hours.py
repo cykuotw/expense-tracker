@@ -173,6 +173,9 @@ class OperatingHoursTest(unittest.TestCase):
                     self.assertEqual(stages[1], {"use_lambda_aliases": aliases, "activate_operating_hours": True, "operating_hours_database_instance_id": "i-00000000000000000"})
                     self.assertEqual(configure.call_count, 0 if already_applied else 1)
                     publish.assert_called_once()
+                    self.assertEqual(terraform.plan.call_count, 2)
+                    for call in terraform.plan.call_args_list:
+                        self.assertEqual(call.kwargs, {"targets": hours.TARGETS, "refresh": True})
                     terraform.apply.assert_not_called()
 
     def test_failed_backup_does_not_publish_policy_or_enable(self):

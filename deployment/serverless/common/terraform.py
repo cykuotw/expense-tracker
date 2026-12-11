@@ -43,10 +43,11 @@ class Terraform:
         *,
         destroy: bool = False,
         targets: tuple[str, ...] = (),
+        refresh: bool = False,
     ) -> None:
         path = self._plan_path(plan_path)
         self._plan_events.pop(path, None)
-        command = [*self._base(), "plan", "-json", "-refresh=false", "-input=false", f"-var-file={self.variables}", f"-out={plan_path}"]
+        command = [*self._base(), "plan", "-json", f"-refresh={str(refresh).lower()}", "-input=false", f"-var-file={self.variables}", f"-out={plan_path}"]
         if destroy:
             command.insert(3, "-destroy")
         command.extend(f"-target={target}" for target in targets)

@@ -502,6 +502,8 @@ The `hours-apply` action itself builds no application artifacts and performs no
 application release.
 It binds the existing database instance ID from deployment outputs, keeping the
 database host and launch template outside the schedule plan's dependency graph.
+These targeted plans refresh their resource graph before comparing changes,
+including provider metadata on the existing schedule failure queue.
 Fresh deployment defers EC2 schedules until this binding is available. The
 action continues to reject unrelated changes and all database replacements;
 it does not apply pending host changes introduced by provider upgrades.

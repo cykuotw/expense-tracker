@@ -33,6 +33,21 @@ def events(*changes: tuple[str, str], **summary_overrides: object) -> str:
 
 
 class PlanEventsTest(unittest.TestCase):
+    def test_targeted_plan_can_refresh_without_changing_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = root / "saved.tfplan"
+            client = terraform.Terraform(root, root / "variables.json")
+            for refresh in (False, True):
+                def run(args):
+                    self.assertIn(f"-refresh={str(refresh).lower()}", args)
+                    self.assertIn("-target=aws_sqs_queue.database_hours_failures", args)
+                    plan.write_bytes(b"synthetic plan")
+                    return subprocess.CompletedProcess(args, 0, events(), "")
+                with mock.patch.object(terraform, "run", side_effect=run):
+                    options = {"refresh": True} if refresh else {}
+                    client.plan(plan, targets=("aws_sqs_queue.database_hours_failures",), **options)
+
     def test_projection_preserves_actions_and_existing_destructive_guards(self) -> None:
         changes = (("aws_s3_bucket.frontend", "create"), ("aws_cloudfront_distribution.frontend", "update"),
                    ("aws_instance.postgres", "delete"), ("aws_lambda_permission.api_gateway", "replace"),
